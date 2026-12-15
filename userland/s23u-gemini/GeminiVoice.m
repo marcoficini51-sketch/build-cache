@@ -57,12 +57,13 @@ static BOOL gShown;
     float p = [self.rec peakPowerForChannel:0];
     NSTimeInterval now = self.rec.currentTime;
     // The room's own level, from the first 0.4 s (the mic is at full scale: a fixed threshold took noise for a voice).
-    if (now < 0.4) { self.floorDb = self.floorDb ? MAX(self.floorDb, p) : p; return; }
+    if (now < 0.6) return;  // Siri's start chime, heard by the mic
+    if (now < 1.0) { self.floorDb = self.floorDb ? MAX(self.floorDb, p) : p; return; }
     float floor = MIN(MAX(self.floorDb, -60), -20);
     if (p > floor + 12) { self.heard = YES; self.quietSince = 0; }
     else if (self.heard && p < floor + 6 && !self.quietSince) self.quietSince = now;
     else if (p >= floor + 6) self.quietSince = 0;
-    BOOL done = (self.heard && self.quietSince && now - self.quietSince > 1.0) || now > 10 || (!self.heard && now > 5);
+    BOOL done = (self.heard && self.quietSince && now - self.quietSince > 1.0) || now > 10 || (!self.heard && now > 6);
     if (!done) return;
     [self.timer invalidate];
     [self.rec stop];
