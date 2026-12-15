@@ -48,9 +48,34 @@ rep("""  UInt32 n = gIOClients[i];
   pthread_mutex_unlock(&gLock);
   if (gDemand >= 0) write(gDemand, i == kInput ? "T" : "t", 1);
   os_log(gLog, "device %u: IO stopped""", "stop event", True)
-if "--tone" in sys.argv:  # diagnosis: a loud 500 Hz square wave over whatever the FIFO gave
-    rep("""      write(gDemand, got > 0 ? "R" : "E", 1);""", """      write(gDemand, got > 0 ? "R" : "E", 1);
-      static UInt32 phase;
+# S23U: the iPhone profile's mic has several capsules (Bottom, Front, Back) on separate channels; a 2-channel
+# DigitalMic left the chosen one empty. The stream has kMicChannels channels, every one the same sound.
+rep("static AudioStreamBasicDescription gSpeakerFormat;", """#define kMicChannels 4
+static const AudioStreamBasicDescription kMicFormat = {
+    .mSampleRate = kSampleRate,
+    .mFormatID = kAudioFormatLinearPCM,
+    .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagsNativeEndian | kAudioFormatFlagIsPacked,
+    .mBytesPerPacket = kMicChannels * 2,
+    .mFramesPerPacket = 1,
+    .mBytesPerFrame = kMicChannels * 2,
+    .mChannelsPerFrame = kMicChannels,
+    .mBitsPerChannel = 16,
+};
+static AudioStreamBasicDescription gSpeakerFormat;""", "mic format", True)
+rep("input ? &kStereoFormat :", "input ? &kMicFormat :", "mic format props", True)
+rep("object == kObjMic ? &kStereoFormat :", "object == kObjMic ? &kMicFormat :", "mic format check", True)
+rep("""    size_t size = (size_t)frames * kStereoFormat.mBytesPerFrame;
+    memset(mainBuffer, 0, size);""", """    size_t size = (size_t)frames * kStereoFormat.mBytesPerFrame;  // what the FIFO carries: stereo
+    memset(mainBuffer, 0, (size_t)frames * kMicFormat.mBytesPerFrame);""", "mic buffer", True)
+rep("""      write(gDemand, got > 0 ? "R" : "E", 1);""", """      write(gDemand, got > 0 ? "R" : "E", 1);
+      MIC_EXTRA
+      int16_t* m = (int16_t*)mainBuffer;  // stereo -> kMicChannels, from the end so nothing is overwritten unread
+      for (UInt32 k = frames; k-- > 0;) {
+        int16_t v = m[2 * k];
+        for (int c = kMicChannels - 1; c >= 0; --c) m[k * kMicChannels + c] = v;
+      }""", "mic expand", True)
+tone = """      static UInt32 phase;
       int16_t* t = (int16_t*)mainBuffer;
-      for (UInt32 k = 0; k < frames; ++k, ++phase) t[2 * k] = t[2 * k + 1] = (phase % 96) < 48 ? 8000 : -8000;""", "tone", True)
+      for (UInt32 k = 0; k < frames; ++k, ++phase) t[2 * k] = t[2 * k + 1] = (phase % 96) < 48 ? 8000 : -8000;"""
+s = s.replace("      MIC_EXTRA\n", tone + "\n" if "--tone" in sys.argv else "")
 open(dst, "w").write(s)
