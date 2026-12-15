@@ -148,7 +148,7 @@ static void screenLoop(void) {
             UIImage *img = _UICreateScreenUIImage();
             CGSize sz = CGSizeMake(img.size.width / 3, img.size.height / 3);
             UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:sz];
-            UIImage *small = [r imageWithActions:^(UIGraphicsImageRendererContext *c) { [img drawInRect:(CGRect){CGPointZero, sz}]; }];
+            UIImage *small = [r imageWithActions:^(UIGraphicsImageRendererContext *c) { [img drawInRect:CGRectMake(0, 0, sz.width, sz.height)]; }];
             [UIImageJPEGRepresentation(small, 0.6) writeToFile:@"/var/mobile/s23u/screen.jpg" atomically:YES];
         }
         screenLoop();
