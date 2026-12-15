@@ -186,3 +186,7 @@ edit('src/freedreno/vulkan/tu_knl_kgsl.cc', '''   if (bo->map) {
       TU_RMV(bo_unmap, dev, bo);
       munmap(bo->map, bo->size);
    }''')
+# metal2vulkan's floor needs VK_KHR_surface + VK_KHR_swapchain: on iOS the headless WSI (always built off Windows) gives
+# them; frames reach the screen through IOSurfaces, not a window system.
+edit('src/freedreno/vulkan/tu_wsi.h', '    defined(VK_USE_PLATFORM_DISPLAY_KHR)\n#define TU_USE_WSI_PLATFORM',
+     '    defined(VK_USE_PLATFORM_DISPLAY_KHR) || defined(__APPLE__)\n#define TU_USE_WSI_PLATFORM')
