@@ -35,5 +35,5 @@ meson setup "$OUT/build" "$MESA" --cross-file "$OUT/cross.ini" --wrap-mode=nofal
   -Dvalgrind=disabled -Dexpat=disabled -Dzstd=disabled -Dbuildtype=release -Db_ndebug=true
 ninja -k 0 -C "$OUT/build" src/freedreno/vulkan/libvulkan_freedreno.dylib
 cp "$OUT/build/src/freedreno/vulkan/libvulkan_freedreno.dylib" "$OUT/"
-clang -target $T -isysroot "$SDK" -fuse-ld=lld -O1 -I"$MESA/include" "$HERE/vktest.c" -o "$OUT/vktest"
+clang -target $T -isysroot "$SDK" -fuse-ld=lld -Wl,-adhoc_codesign -O1 -I"$MESA/include" "$HERE/vktest.c" -o "$OUT/vktest"
 llvm-nm -u "$OUT/libvulkan_freedreno.dylib" > "$OUT/undefined.txt"; wc -l < "$OUT/undefined.txt"

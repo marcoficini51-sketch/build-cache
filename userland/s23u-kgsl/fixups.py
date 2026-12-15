@@ -33,4 +33,4 @@ edit('src/freedreno/vulkan/tu_knl_kgsl.cc', '#include "util/timespec.h"\n', '#in
 edit('src/freedreno/vulkan/meson.build',
      "  link_args : [vulkan_icd_link_args, ld_args_bsymbolic, ld_args_gc_sections, ld_args_build_id],",
      "  link_args : [vulkan_icd_link_args, ld_args_bsymbolic, ld_args_gc_sections, ld_args_build_id,\n"
-     "               host_machine.system() == 'darwin' ? ['-Wl,-undefined,dynamic_lookup'] : []],")
+     "               host_machine.system() == 'darwin' ? ['-Wl,-undefined,dynamic_lookup', '-Wl,-adhoc_codesign'] : []],")
