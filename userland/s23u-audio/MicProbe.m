@@ -242,6 +242,31 @@ __attribute__((constructor)) static void init(void) {
         });
         return;
     }
+    if ([NSProcessInfo.processInfo.processName isEqualToString:@"assistantd"]) {
+        gPath = @"/var/mobile/s23u/assistantd.txt";
+        gOut = [NSMutableString stringWithFormat:@"# assistantd pid %d uid %d\n", getpid(), getuid()];
+        Method m = class_getInstanceMethod(NSError.class, @selector(initWithDomain:code:userInfo:));
+        gOrigErr = (void *)method_setImplementation(m, (IMP)spyErr);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{
+            unsigned n = 0; Class *all = objc_copyClassList(&n);
+            for (unsigned i = 0; i < n; i++) {
+                const char *cn = class_getName(all[i]);
+                if (!(strstr(cn, "Connection") || strstr(cn, "Request") || strstr(cn, "Peer") || strstr(cn, "Server") || strstr(cn, "Ace") || strstr(cn, "Session"))) continue;
+                const char *img = class_getImageName(all[i]);
+                if (!img || !(strstr(img, "Assistant") || strstr(img, "Siri") || strstr(img, "assistantd"))) continue;
+                NSMutableString *m2 = [NSMutableString stringWithFormat:@"CLASS %s [%s] :", cn, strrchr(img, '/') ? strrchr(img, '/') + 1 : img];
+                for (int meta = 0; meta < 2; meta++) {
+                    unsigned k = 0; Method *ms = class_copyMethodList(meta ? object_getClass((id)all[i]) : all[i], &k);
+                    for (unsigned j = 0; j < k; j++) [m2 appendFormat:@" %c%s", meta ? '+' : '-', sel_getName(method_getName(ms[j]))];
+                    free(ms);
+                }
+                say(@"%@", m2);
+            }
+            free(all);
+            say(@"classes done");
+        });
+        return;
+    }
     if (![NSProcessInfo.processInfo.processName isEqualToString:@"VoiceMemos"]) return;
     gOut = [NSMutableString stringWithFormat:@"# VoiceMemos pid %d\n", getpid()];
     Method m = class_getInstanceMethod(NSError.class, @selector(initWithDomain:code:userInfo:));

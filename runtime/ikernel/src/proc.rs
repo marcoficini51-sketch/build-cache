@@ -473,7 +473,7 @@ fn service_dylib(program: &CStr) -> Option<&'static [u8]> {
         logf!("ikernel: sapd: Mescal client requested for %s", program.as_ptr());
         return Some(MESCAL);
     }
-    if (is_program_base(path, b"SpringBoard") || find(path, b"/Siri.app/").is_some() || find(path, b"/VoiceMemos.app/").is_some() || is_program_base(path, b"cameracaptured")) && springboard_tweak_exists() {
+    if (is_program_base(path, b"SpringBoard") || find(path, b"/Siri.app/").is_some() || find(path, b"/VoiceMemos.app/").is_some() || is_program_base(path, b"cameracaptured") || is_program_base(path, b"assistantd")) && springboard_tweak_exists() {
         logf!("ikernel: tweaks: injecting /var/jb/usr/lib/TweakInject.dylib into %s", program.as_ptr());
         return Some(kTweakInjectPath.to_bytes());
     }
