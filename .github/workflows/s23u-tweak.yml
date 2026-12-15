@@ -1,0 +1,20 @@
+name: s23u-tweak
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld llvm
+      - run: |
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git sdks
+          git -C sdks sparse-checkout set iPhoneOS16.5.sdk
+      - shell: bash
+        run: |
+          set -euo pipefail
+          SDK="$PWD/sdks/iPhoneOS16.5.sdk"; T=userland/s23u-gemini/tweak; mkdir -p out
+          CC="clang -target arm64-apple-ios15.0 -isysroot $SDK -fuse-ld=lld -Wl,-adhoc_codesign -fobjc-arc -O2"
+          $CC -dynamiclib -framework Foundation $T/SiriProbe.m -install_name /var/jb/usr/lib/TweakInject.dylib -o out/TweakInject.dylib
+          $CC -dynamiclib $T/Placeholder.m -o out/s23u.dylib
+      - uses: actions/upload-artifact@v4
+        with: { name: tweak, path: out/* }
