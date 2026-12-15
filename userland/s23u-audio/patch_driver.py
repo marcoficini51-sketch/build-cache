@@ -48,4 +48,9 @@ rep("""  UInt32 n = gIOClients[i];
   pthread_mutex_unlock(&gLock);
   if (gDemand >= 0) write(gDemand, i == kInput ? "T" : "t", 1);
   os_log(gLog, "device %u: IO stopped""", "stop event", True)
+if "--tone" in sys.argv:  # diagnosis: a loud 500 Hz square wave over whatever the FIFO gave
+    rep("""      write(gDemand, got > 0 ? "R" : "E", 1);""", """      write(gDemand, got > 0 ? "R" : "E", 1);
+      static UInt32 phase;
+      int16_t* t = (int16_t*)mainBuffer;
+      for (UInt32 k = 0; k < frames; ++k, ++phase) t[2 * k] = t[2 * k + 1] = (phase % 96) < 48 ? 8000 : -8000;""", "tone", True)
 open(dst, "w").write(s)
