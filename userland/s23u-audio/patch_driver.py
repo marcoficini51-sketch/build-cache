@@ -29,4 +29,21 @@ rep("gAnchorHostTime[i] = mach_absolute_time();", "gAnchorHostTime[i] = mach_abs
 rep("if (gIOClients[i]) --gIOClients[i];", "if (gIOClients[i] && --gIOClients[i] == 0) gStoppedHostTime[i] = mach_absolute_time();", "audio clock stop")
 rep("UInt64 now = mach_absolute_time();", "UInt64 now = gIOClients[i] ? mach_absolute_time() : gStoppedHostTime[i];", "audio clock observation")
 rep("*outSeed = 1;", "*outSeed = gClockSeed[i];", "audio clock seed")
+# S23U diagnosis: events go to the bridge on the demand FIFO as letters (R read data, E read empty/failed,
+# S/T input IO start/stop, s/t speaker IO start/stop).
+rep("""      write(gDemand, "R", 1);
+      read(gMic, mainBuffer, size);""", """      ssize_t got = read(gMic, mainBuffer, size);
+      write(gDemand, got > 0 ? "R" : "E", 1);""", "mic read event")
+rep("""  UInt32 n = gIOClients[i];
+  pthread_mutex_unlock(&gLock);
+  os_log(gLog, "device %u: IO started""", """  UInt32 n = gIOClients[i];
+  pthread_mutex_unlock(&gLock);
+  if (gDemand >= 0) write(gDemand, i == kInput ? "S" : "s", 1);
+  os_log(gLog, "device %u: IO started""", "start event")
+rep("""  UInt32 n = gIOClients[i];
+  pthread_mutex_unlock(&gLock);
+  os_log(gLog, "device %u: IO stopped""", """  UInt32 n = gIOClients[i];
+  pthread_mutex_unlock(&gLock);
+  if (gDemand >= 0) write(gDemand, i == kInput ? "T" : "t", 1);
+  os_log(gLog, "device %u: IO stopped""", "stop event")
 open(dst, "w").write(s)

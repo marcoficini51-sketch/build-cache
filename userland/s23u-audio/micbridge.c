@@ -5,6 +5,7 @@
 #include <aaudio/AAudio.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <stdlib.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
@@ -62,6 +63,9 @@ static AAudioStream *open_mic(void) {
 
 int main(int argc, char **argv) {
   const char *dir = argc > 1 ? argv[1] : "/data/local/tmp/oneios";
+  // shortcut: keep=1 holds Android's mic open all the time (Android silences a capture started without system_server);
+  // costs the mic indicator and a little power, upgrade by opening it only around a session.
+  int keep = !(argc > 2 && argv[2][0] == '0');
   char demand_path[256], pcm_path[256];
   snprintf(demand_path, sizeof demand_path, "%s/mic-demand.fifo", dir);
   snprintf(pcm_path, sizeof pcm_path, "%s/mic-pcm.fifo", dir);
@@ -87,7 +91,35 @@ int main(int argc, char **argv) {
       struct pollfd p = {demand, POLLIN, 0};
       if (poll(&p, 1, -1) < 0 && errno != EINTR) return 1;
     }
-    if (read(demand, req, sizeof req) > 0) last = now_ms();
+    ssize_t got = read(demand, req, sizeof req);
+    if (got > 0) {
+      last = now_ms();
+      static long ev[128];
+      static long long evshown;
+      for (ssize_t i = 0; i < got; i++) ev[req[i] & 127]++;
+      for (ssize_t i = 0; i < got; i++)
+        if (strchr("STst", req[i])) fprintf(stderr, "micbridge: driver event %c\n", req[i]);
+      if (now_ms() - evshown >= 1000) {
+        fprintf(stderr, "micbridge: driver 1 s: %ld reads with data, %ld empty\n", ev['R'], ev['E']);
+        ev['R'] = ev['E'] = 0;
+        evshown = now_ms();
+      }
+    }
+    if (keep && !mic) mic = open_mic();
+    if (keep && mic && (!last || now_ms() - last > 200)) {  // nobody listening: drain the recorder, send nothing
+      last = 0;
+      if (pcm >= 0) { close(pcm); pcm = -1; fprintf(stderr, "micbridge: idle\n"); }
+      aaudio_result_t d = AAudioStream_read(mic, mono, 480, 20 * 1000000LL);
+      if (d < 0) { AAudioStream_close(mic); mic = NULL; usleep(100000); }
+      else if (d == 0) usleep(5000);
+      continue;
+    }
+    if (keep && mic && pcm < 0) {
+      pcm = open(pcm_path, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+      if (pcm < 0) { last = 0; continue; }
+      fade = 0;
+      fprintf(stderr, "micbridge: sending\n");
+    }
     if (!last || now_ms() - last > 200) {
       last = 0;
       if (mic) {
@@ -128,8 +160,17 @@ int main(int argc, char **argv) {
       if (fade + i < 48) v = v * (fade + i) / 48;
       out[(lead + i) * 2] = out[(lead + i) * 2 + 1] = (int16_t)v;
     }
-    if (write(pcm, out, (size_t)(lead + n) * 4) < 0 && errno != EAGAIN) {
-      fprintf(stderr, "micbridge: write: %s\n", strerror(errno));
+    ssize_t w = write(pcm, out, (size_t)(lead + n) * 4);
+    static long frames, written, failed, peak;
+    static long long shown;
+    frames += n;
+    if (w > 0) written += w; else failed++;
+    for (int i = 0; i < n; i++) if (abs(mono[i]) > peak) peak = abs(mono[i]);
+    if (now_ms() - shown >= 1000) {  // one line a second: what Android gave and what iOS took
+      fprintf(stderr, "micbridge: 1 s: %ld frames, peak %ld, %ld bytes written, %ld writes refused (%s)\n", frames, peak,
+              written, failed, w < 0 ? strerror(errno) : "ok");
+      shown = now_ms();
+      frames = written = failed = peak = 0;
     }
     if (fade < 48) fade += n;
   }
