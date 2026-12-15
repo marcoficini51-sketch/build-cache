@@ -144,6 +144,33 @@ static void check(void) {
     say(@"done");
 }
 
+
+// cameracaptured: what sources each client asks for, and what the source table holds
+static id (*oCopy3)(id, SEL, int, id, BOOL);
+static id hCopy3(id self, SEL sel, int type, id tok, BOOL bc) {
+    id r = oCopy3(self, sel, type, tok, bc);
+    say(@"copySourcesWithType %d -> %lu: %@", type, (unsigned long)[(NSArray *)r count], r);
+    return r;
+}
+static id (*oCopy1)(id, SEL, int);
+static id hCopy1(id self, SEL sel, int type) {
+    id r = oCopy1(self, sel, type);
+    say(@"copySourcesWithType(1) %d -> %lu", type, (unsigned long)[(NSArray *)r count]);
+    return r;
+}
+static void camHooks(void) {
+    Class m = NSClassFromString(@"FigCaptureSourceManager");
+    Method a = class_getInstanceMethod(m, NSSelectorFromString(@"copySourcesWithType:clientAuditToken:clientIsBincompat:"));
+    Method b = class_getInstanceMethod(m, NSSelectorFromString(@"copySourcesWithType:"));
+    if (a) oCopy3 = (void *)method_setImplementation(a, (IMP)hCopy3);
+    if (b) oCopy1 = (void *)method_setImplementation(b, (IMP)hCopy1);
+    say(@"cam hooks %d %d", a != NULL, b != NULL);
+}
+static void camBackings(void) {
+    id p = [NSClassFromString(@"FigCaptureSourceBackingsProvider") performSelector:NSSelectorFromString(@"sharedCaptureSourceBackingsProvider")];
+    for (id b in [p performSelector:NSSelectorFromString(@"sourceBackings")])
+        say(@"backing %@", b);
+}
 __attribute__((constructor)) static void init(void) {
     // Unattended test: when /var/mobile/s23u/autotest exists, SpringBoard itself runs the check 40 s after it starts
     // (it is granted the microphone in TCC), writing miccheck.txt like Voice Memos does.
@@ -166,6 +193,7 @@ __attribute__((constructor)) static void init(void) {
         Method m = class_getInstanceMethod(NSError.class, @selector(initWithDomain:code:userInfo:));
         gOrigErr = (void *)method_setImplementation(m, (IMP)spyErr);
         say(@"start");
+        camHooks();
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{
             unsigned n = 0; Class *all = objc_copyClassList(&n);
             for (unsigned i = 0; i < n; i++) {
@@ -182,6 +210,7 @@ __attribute__((constructor)) static void init(void) {
             }
             free(all);
             say(@"classes done");
+            camBackings();
         });
         return;
     }
