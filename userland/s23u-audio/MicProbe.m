@@ -28,6 +28,42 @@ static id spyErr(id self, SEL sel, NSErrorDomain d, NSInteger c, NSDictionary *u
     return gOrigErr(self, sel, d, c, u);
 }
 
+// Record-path spy: the entry points a recording goes through, with who called them.
+static NSString *stack(void) {
+    NSArray *st = NSThread.callStackSymbols;
+    NSRange r = NSMakeRange(2, MIN((NSUInteger)8, st.count > 2 ? st.count - 2 : 0));
+    return [[st subarrayWithRange:r] componentsJoinedByString:@"\n   "];
+}
+#define HOOK(cls, sel, imp, orig) do { Method mm = class_getInstanceMethod(cls, sel); \
+    if (mm) orig = (void *)method_setImplementation(mm, (IMP)imp); else say(@"no %@", NSStringFromSelector(sel)); } while (0)
+static BOOL (*oActOpt)(id, SEL, BOOL, NSUInteger, NSError **);
+static BOOL hActOpt(id s, SEL c, BOOL a, NSUInteger o, NSError **e) {
+    BOOL r = oActOpt(s, c, a, o, e); say(@"SESSION setActive:%d opt %lu -> %d %@\n   %@", a, (unsigned long)o, r, e ? *e : nil, stack()); return r; }
+static BOOL (*oCat)(id, SEL, NSString *, NSString *, NSUInteger, NSError **);
+static BOOL hCat(id s, SEL c, NSString *cat, NSString *mode, NSUInteger o, NSError **e) {
+    BOOL r = oCat(s, c, cat, mode, o, e); say(@"SESSION setCategory %@ mode %@ opt %lu -> %d %@", cat, mode, (unsigned long)o, r, e ? *e : nil); return r; }
+static BOOL (*oEng)(id, SEL, NSError **);
+static BOOL hEng(id s, SEL c, NSError **e) {
+    BOOL r = oEng(s, c, e); say(@"ENGINE start -> %d %@ input %@\n   %@", r, e ? *e : nil, [[s inputNode] inputFormatForBus:0], stack()); return r; }
+static void (*oCapStart)(id, SEL);
+static void hCapStart(id s, SEL c) { say(@"CAPTURE startRunning inputs %@\n   %@", [s inputs], stack()); oCapStart(s, c); say(@"CAPTURE running %d", [s isRunning]); }
+static void (*oCapStop)(id, SEL);
+static void hCapStop(id s, SEL c) { say(@"CAPTURE stopRunning\n   %@", stack()); oCapStop(s, c); }
+static id (*oExc)(id, SEL, NSString *, NSString *, NSDictionary *);
+static id hExc(id s, SEL c, NSString *n, NSString *r, NSDictionary *u) { say(@"EXCEPTION %@: %@\n   %@", n, r, stack()); return oExc(s, c, n, r, u); }
+static void (*oEngStop)(id, SEL);
+static void hEngStop(id s, SEL c) { say(@"ENGINE stop\n   %@", stack()); oEngStop(s, c); }
+static void installSpy(void) {
+    HOOK(AVAudioSession.class, @selector(setActive:withOptions:error:), hActOpt, oActOpt);
+    HOOK(AVAudioSession.class, @selector(setCategory:mode:options:error:), hCat, oCat);
+    HOOK(AVAudioEngine.class, @selector(startAndReturnError:), hEng, oEng);
+    HOOK(AVAudioEngine.class, @selector(stop), hEngStop, oEngStop);
+    Class cap = NSClassFromString(@"AVCaptureSession");
+    if (cap) { HOOK(cap, @selector(startRunning), hCapStart, oCapStart); HOOK(cap, @selector(stopRunning), hCapStop, oCapStop); }
+    HOOK(NSException.class, @selector(initWithName:reason:userInfo:), hExc, oExc);
+    say(@"spy installed");
+}
+
 static void check(void) {
     AVAudioSession *s = AVAudioSession.sharedInstance;
     NSError *e = nil;
@@ -73,6 +109,7 @@ __attribute__((constructor)) static void init(void) {
     gOut = [NSMutableString stringWithFormat:@"# VoiceMemos pid %d\n", getpid()];
     Method m = class_getInstanceMethod(NSError.class, @selector(initWithDomain:code:userInfo:));
     gOrigErr = (void *)method_setImplementation(m, (IMP)spyErr);
+    installSpy();
     if (![NSFileManager.defaultManager fileExistsAtPath:@"/var/mobile/s23u/miccheck-auto"]) return;  // spy only
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ check(); });
 }
