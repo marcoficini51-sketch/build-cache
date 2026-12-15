@@ -185,6 +185,4 @@ rep("""    case kAudioStreamPropertyIsActive:
     }
 #endif
 """, "mic set", True)
-rep("""    os_log_debug(gLog, "object %u has no property""", """    os_log_error(gLog, "object %u has no property""", "log unknown", True)
-rep("  os_log_debug(gLog, \"set '", "  os_log_error(gLog, \"set '", "log set", True)
 open(dst, "w").write(s)
