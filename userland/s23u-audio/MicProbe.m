@@ -151,6 +151,20 @@ static id (*oCopy3)(id, SEL, int, id, BOOL);
 static id hCopy3(id self, SEL sel, int type, id tok, BOOL bc) {
     id r = oCopy3(self, sel, type, tok, bc);
     say(@"copySourcesWithType %d -> %lu: %@", type, (unsigned long)[(NSArray *)r count], r);
+    static BOOL dumped;
+    if (type == 2 && !dumped) {
+        dumped = YES;
+        unsigned n = 0; Ivar *iv = class_copyIvarList(object_getClass(self), &n);
+        for (unsigned i = 0; i < n; i++) {
+            const char *t = ivar_getTypeEncoding(iv[i]);
+            NSString *v = @"";
+            if (t && t[0] == '@') { id o = object_getIvar(self, iv[i]); v = o ? [NSString stringWithFormat:@"%@ %@", [o class], [o respondsToSelector:@selector(count)] ? @([o count]) : @""] : @"nil"; }
+            else if (t && t[0] == '^') { v = [NSString stringWithFormat:@"%p", *(void **)((char *)(__bridge void *)self + ivar_getOffset(iv[i]))]; }
+            else if (t && (t[0] == 'B' || t[0] == 'c')) { v = [NSString stringWithFormat:@"%d", *((char *)(__bridge void *)self + ivar_getOffset(iv[i]))]; }
+            say(@"  ivar %s %s = %@", ivar_getName(iv[i]), t, v);
+        }
+        free(iv);
+    }
     return r;
 }
 static id (*oCopy1)(id, SEL, int);
