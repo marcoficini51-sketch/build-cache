@@ -29,12 +29,13 @@ static BOOL gShown;
 @property(nonatomic) AVSpeechSynthesizer *tts;
 @property(nonatomic) BOOL busy, heard;
 @property(nonatomic) NSTimeInterval quietSince;
+@property(nonatomic) float floorDb;
 @end
 
 @implementation GVoice
 - (void)listen {
     if (self.busy) return;
-    self.busy = YES; self.heard = NO; self.quietSince = 0;
+    self.busy = YES; self.heard = NO; self.quietSince = 0; self.floorDb = 0;
     AVAudioSession *s = AVAudioSession.sharedInstance;
     NSError *e = nil;
     [s setCategory:AVAudioSessionCategoryPlayAndRecord mode:AVAudioSessionModeDefault
@@ -55,14 +56,18 @@ static BOOL gShown;
     [self.rec updateMeters];
     float p = [self.rec peakPowerForChannel:0];
     NSTimeInterval now = self.rec.currentTime;
-    if (p > -30) { self.heard = YES; self.quietSince = 0; }
-    else if (self.heard && !self.quietSince) self.quietSince = now;
-    BOOL done = (self.heard && self.quietSince && now - self.quietSince > 1.2) || now > 8 || (!self.heard && now > 5);
+    // The room's own level, from the first 0.4 s (the mic is at full scale: a fixed threshold took noise for a voice).
+    if (now < 0.4) { self.floorDb = self.floorDb ? MAX(self.floorDb, p) : p; return; }
+    float floor = MIN(MAX(self.floorDb, -60), -20);
+    if (p > floor + 12) { self.heard = YES; self.quietSince = 0; }
+    else if (self.heard && p < floor + 6 && !self.quietSince) self.quietSince = now;
+    else if (p >= floor + 6) self.quietSince = 0;
+    BOOL done = (self.heard && self.quietSince && now - self.quietSince > 1.0) || now > 10 || (!self.heard && now > 5);
     if (!done) return;
     [self.timer invalidate];
     [self.rec stop];
     NSData *wav = [NSData dataWithContentsOfURL:self.rec.url];
-    glog(@"stop at %.1f s, heard %d, %lu bytes", now, self.heard, (unsigned long)wav.length);
+    glog(@"stop at %.1f s, heard %d, floor %.0f dB, %lu bytes", now, self.heard, self.floorDb, (unsigned long)wav.length);
     BOOL test = [NSFileManager.defaultManager fileExistsAtPath:@"/var/mobile/s23u/gemini-test"];  // unattended tests: a fixed question
     if (!self.heard && !test) { [self say:@"Non ho sentito niente."]; return; }
     void (^answered)(NSString *, NSError *) = ^(NSString *answer, NSError *err) {
