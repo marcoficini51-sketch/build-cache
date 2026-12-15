@@ -183,6 +183,5 @@ __attribute__((constructor)) static void gemini_init(void) {
     notify_register_dispatch("com.s23u.gemini.listen", &token, dispatch_get_main_queue(), ^(int t) { [v listen]; });
     int token2;
     notify_register_dispatch("com.s23u.gemini.shown", &token2, dispatch_get_main_queue(), ^(int t) { gShown = YES; });
-    screenLoop();
     glog(@"SpringBoard ready, pid %d", getpid());
 }
