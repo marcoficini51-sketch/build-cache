@@ -124,6 +124,23 @@ static void siriHooks(void) {
     notify_register_dispatch("com.s23u.gemini.answer", &token, dispatch_get_main_queue(), ^(int t) { siriShow(); });
 }
 
+
+// Live view for unattended tests: while /var/mobile/s23u/screen-on exists, SpringBoard writes the screen, a third
+// of its size, to /var/mobile/s23u/screen.jpg every 2 s (no Photos, nothing kept).
+extern UIImage *_UICreateScreenUIImage(void);
+static void screenLoop(void) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if ([NSFileManager.defaultManager fileExistsAtPath:@"/var/mobile/s23u/screen-on"]) {
+            UIImage *img = _UICreateScreenUIImage();
+            CGSize sz = CGSizeMake(img.size.width / 3, img.size.height / 3);
+            UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:sz];
+            UIImage *small = [r imageWithActions:^(UIGraphicsImageRendererContext *c) { [img drawInRect:(CGRect){CGPointZero, sz}]; }];
+            [UIImageJPEGRepresentation(small, 0.6) writeToFile:@"/var/mobile/s23u/screen.jpg" atomically:YES];
+        }
+        screenLoop();
+    });
+}
+
 // Siri only rings the bell: its own recognizer fails and it closes within seconds, taking any recording with it.
 // SpringBoard, always up and with the microphone granted, listens, asks Gemini and speaks.
 __attribute__((constructor)) static void gemini_init(void) {
@@ -147,5 +164,6 @@ __attribute__((constructor)) static void gemini_init(void) {
     notify_register_dispatch("com.s23u.gemini.listen", &token, dispatch_get_main_queue(), ^(int t) { [v listen]; });
     int token2;
     notify_register_dispatch("com.s23u.gemini.shown", &token2, dispatch_get_main_queue(), ^(int t) { gShown = YES; });
+    screenLoop();
     glog(@"SpringBoard ready, pid %d", getpid());
 }
