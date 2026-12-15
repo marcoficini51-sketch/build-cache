@@ -19,7 +19,15 @@
     return k.length ? k : nil;
 }
 
+- (void)askAudio:(NSData *)wav completion:(void (^)(NSString *, NSError *))completion {
+    [self ask:@"Answer what I said in this recording." history:nil audio:wav completion:completion];
+}
+
 - (void)ask:(NSString *)prompt history:(NSArray *)history completion:(void (^)(NSString *, NSError *))completion {
+    [self ask:prompt history:history audio:nil completion:completion];
+}
+
+- (void)ask:(NSString *)prompt history:(NSArray *)history audio:(NSData *)wav completion:(void (^)(NSString *, NSError *))completion {
     NSString *key = self.apiKey;
     if (!key) {
         completion(nil, [NSError errorWithDomain:@"Gemini" code:1
@@ -29,7 +37,10 @@
     NSMutableArray *contents = [NSMutableArray array];
     for (NSDictionary *turn in history)
         [contents addObject:@{@"role": turn[@"role"] ?: @"user", @"parts": @[@{@"text": turn[@"text"] ?: @""}]}];
-    [contents addObject:@{@"role": @"user", @"parts": @[@{@"text": prompt}]}];
+    NSMutableArray *parts = [NSMutableArray array];
+    if (wav) [parts addObject:@{@"inlineData": @{@"mimeType": @"audio/wav", @"data": [wav base64EncodedStringWithOptions:0]}}];
+    [parts addObject:@{@"text": prompt}];
+    [contents addObject:@{@"role": @"user", @"parts": parts}];
     NSDictionary *body = @{
         @"contents": contents,
         @"systemInstruction": @{@"parts": @[@{@"text": self.systemPrompt}]},

@@ -14,4 +14,6 @@
 - (void)ask:(NSString *)prompt
     history:(nullable NSArray<NSDictionary<NSString *, NSString *> *> *)history
  completion:(void (^)(NSString *_Nullable answer, NSError *_Nullable error))completion;
+// One spoken turn: the user's recorded voice (audio/wav) is the question.
+- (void)askAudio:(NSData *)wav completion:(void (^)(NSString *_Nullable answer, NSError *_Nullable error))completion;
 @end
