@@ -97,7 +97,17 @@ static void (*oFail)(id, SEL, id, id, id);
 static void hFail(id s, SEL c, id conn, id err, id cls) { gSession = s; gConn = conn; glog(@"Siri request failed (kept open): %@ %@", cls, err); }
 static void (*oCmd)(id, SEL, id, id, id);
 static void hCmd(id s, SEL c, id conn, id cmd, id done) { gSession = s; gConn = conn; glog(@"Siri command %@", [cmd class]); oCmd(s, c, conn, cmd, done); }
+static id (*oAlloc)(id, SEL, struct _NSZone *);
+static id hAlloc(id cls, SEL c, struct _NSZone *z) { id o = oAlloc(cls, c, z); gSession = o; glog(@"Siri session made"); return o; }
+static id sessionConn(void) {
+    if (gConn) return gConn;
+    for (NSString *k in @[@"_connection", @"connection", @"_assistantConnection"]) {
+        @try { id c = [gSession valueForKey:k]; if (c) { glog(@"Siri connection via %@", k); return c; } } @catch (id e) {}
+    }
+    return nil;
+}
 static void siriShow(void) {
+    gConn = sessionConn();
     NSString *text = [NSString stringWithContentsOfFile:@"/var/mobile/s23u/gemini-answer.txt" encoding:NSUTF8StringEncoding error:nil];
     if (!text.length || !gSession) { glog(@"Siri show: no %@", gSession ? @"text" : @"session"); return; }
     id view = [NSClassFromString(@"SAUIAssistantUtteranceView") new];
@@ -119,6 +129,10 @@ static void siriHooks(void) {
     Method m2 = class_getInstanceMethod(k, @selector(assistantConnection:receivedCommand:completion:));
     if (m1) oFail = (void *)method_setImplementation(m1, (IMP)hFail);
     if (m2) oCmd = (void *)method_setImplementation(m2, (IMP)hCmd);
+    Method ma = class_getClassMethod(k, @selector(allocWithZone:));
+    if (ma) { oAlloc = (void *)method_getImplementation(ma);
+        class_addMethod(object_getClass(k), @selector(allocWithZone:), (IMP)hAlloc, method_getTypeEncoding(ma)) ||
+            (oAlloc = (void *)method_setImplementation(ma, (IMP)hAlloc)); }
     glog(@"Siri hooks: fail %d cmd %d", m1 != NULL, m2 != NULL);
     int token;
     notify_register_dispatch("com.s23u.gemini.answer", &token, dispatch_get_main_queue(), ^(int t) { siriShow(); });
