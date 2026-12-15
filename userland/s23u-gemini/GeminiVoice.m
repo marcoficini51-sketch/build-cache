@@ -88,7 +88,7 @@ static AVSpeechSynthesisVoice *bestVoice(void) {
     BOOL test = [NSFileManager.defaultManager fileExistsAtPath:@"/var/mobile/s23u/gemini-test"];  // unattended tests: a fixed question
     if (!self.heard && !test) { [self say:@"Non ho sentito niente."]; return; }
     void (^answered)(NSString *, NSError *) = ^(NSString *answer, NSError *err) {
-        glog(@"gemini: %@ %@", answer, err);
+        glog(@"heard: %@", GeminiCore.shared.lastQuestion); glog(@"gemini (%@): %@ %@", GeminiCore.shared.model, answer, err);
         NSString *text = answer ?: @"Non riesco a raggiungere Gemini.";
         [text writeToFile:@"/var/mobile/s23u/gemini-answer.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
         gShown = NO;

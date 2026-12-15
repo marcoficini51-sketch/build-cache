@@ -7,8 +7,11 @@
     dispatch_once(&once, ^{
         s = [GeminiCore new];
         s.model = GEMINI_DEFAULT_MODEL;
-        s.systemPrompt = @"You are Siri on the user's iPhone. Answer briefly and conversationally, in the user's language; "
-                          "your answer is spoken aloud, so no markdown.";
+        s.systemPrompt = @"You are Gemini, Google's AI assistant, answering through the voice assistant of the user's iPhone. "
+                          "Answer exactly as the Gemini app would: accurate, helpful, smart and natural, in the user's language. "
+                          "Use Google Search for anything current (news, weather, sports, prices, times, places). "
+                          "Your answer is read aloud: no markdown, no lists, no emoji, no links; keep it to what a person would say, "
+                          "a few sentences unless the user asks for more.";
     });
     return s;
 }
@@ -20,7 +23,32 @@
 }
 
 - (void)askAudio:(NSData *)wav completion:(void (^)(NSString *, NSError *))completion {
-    [self ask:@"Answer what I said in this recording." history:nil audio:wav completion:completion];
+    // Conversation memory: the last turns, forgotten after 5 minutes of silence.
+    static NSMutableArray *turns; static NSDate *last;
+    if (!turns || -[last timeIntervalSinceNow] > 300) turns = [NSMutableArray array];
+    last = NSDate.date;
+    NSArray *history = [turns copy];
+    [self ask:@"Answer what I said in this recording. Start your reply with one line 'Q: ' and the exact words I said, then a new line, then your answer."
+      history:history audio:wav completion:^(NSString *text, NSError *err) {
+        if (!text) { completion(nil, err); return; }
+        NSString *q = nil, *a = text;
+        if ([text hasPrefix:@"Q:"]) {
+            NSRange nl = [text rangeOfString:@"\n"];
+            q = [[text substringWithRange:NSMakeRange(2, (nl.location == NSNotFound ? text.length : nl.location) - 2)]
+                    stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+            a = nl.location == NSNotFound ? @"" : [[text substringFromIndex:nl.location + 1]
+                    stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        }
+        if (q.length && a.length) {
+            @synchronized (turns) {
+                [turns addObject:@{@"role": @"user", @"text": q}];
+                [turns addObject:@{@"role": @"model", @"text": a}];
+                while (turns.count > 12) [turns removeObjectAtIndex:0];
+            }
+        }
+        self.lastQuestion = q;
+        completion(a.length ? a : text, nil);
+    }];
 }
 
 - (void)ask:(NSString *)prompt history:(NSArray *)history completion:(void (^)(NSString *, NSError *))completion {
@@ -43,7 +71,9 @@
     [contents addObject:@{@"role": @"user", @"parts": parts}];
     NSDictionary *body = @{
         @"contents": contents,
-        @"systemInstruction": @{@"parts": @[@{@"text": self.systemPrompt}]},
+        @"systemInstruction": @{@"parts": @[@{@"text": [NSString stringWithFormat:@"%@ Now it is %@ (Europe/Rome).", self.systemPrompt,
+            [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterFullStyle timeStyle:NSDateFormatterShortStyle]]}]},
+        @"tools": @[@{@"google_search": @{}}],
     };
     NSString *url = [NSString stringWithFormat:
         @"https://generativelanguage.googleapis.com/v1beta/models/%@:generateContent", self.model];
@@ -61,6 +91,11 @@
         NSMutableString *text = [NSMutableString string];
         for (NSDictionary *part in json[@"candidates"][0][@"content"][@"parts"])
             if ([part[@"text"] isKindOfClass:NSString.class]) [text appendString:part[@"text"]];
+        if (status != 200 && status != 429 && ![self.model isEqualToString:GEMINI_FALLBACK_MODEL]) {
+            self.model = GEMINI_FALLBACK_MODEL;  // the key may not have the bigger model
+            [self ask:prompt history:history audio:wav completion:completion];
+            return;
+        }
         if (status != 200 || !text.length) {
             NSString *msg = json[@"error"][@"message"] ?: [NSString stringWithFormat:@"HTTP %ld, no text", (long)status];
             completion(nil, [NSError errorWithDomain:@"Gemini" code:status userInfo:@{NSLocalizedDescriptionKey: msg}]);

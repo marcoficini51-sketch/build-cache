@@ -3,9 +3,11 @@
 #import <Foundation/Foundation.h>
 
 #define GEMINI_KEY_PATH @"/private/var/mobile/Library/Preferences/com.s23u.gemini.key"
-#define GEMINI_DEFAULT_MODEL @"gemini-3.5-flash-lite"
+#define GEMINI_DEFAULT_MODEL @"gemini-3.5-flash"
+#define GEMINI_FALLBACK_MODEL @"gemini-3.5-flash-lite"
 
 @interface GeminiCore : NSObject
+@property(nonatomic, copy) NSString *lastQuestion;  // what Gemini heard, for the screen
 @property(nonatomic, copy) NSString *model;
 @property(nonatomic, copy) NSString *systemPrompt;
 + (instancetype)shared;
