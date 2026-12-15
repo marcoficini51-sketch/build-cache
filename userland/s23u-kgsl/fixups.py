@@ -190,3 +190,4 @@ edit('src/freedreno/vulkan/tu_knl_kgsl.cc', '''   if (bo->map) {
 # them; frames reach the screen through IOSurfaces, not a window system.
 edit('src/freedreno/vulkan/tu_wsi.h', '    defined(VK_USE_PLATFORM_DISPLAY_KHR)\n#define TU_USE_WSI_PLATFORM',
      '    defined(VK_USE_PLATFORM_DISPLAY_KHR) || defined(__APPLE__)\n#define TU_USE_WSI_PLATFORM')
+edit('src/freedreno/vulkan/meson.build', 'tu_wsi = false\n', "tu_wsi = host_machine.system() == 'darwin'\n")
