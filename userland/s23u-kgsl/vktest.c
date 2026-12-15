@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <vulkan/vulkan.h>
+#include <sys/mman.h>
 #define GET(i, n) PFN_##n n = (PFN_##n)gipa(i, #n)
 int main(int argc, char **argv) {
     const char *lib = argc > 1 ? argv[1] : "/private/var/tmp/libvulkan_freedreno.dylib";
@@ -22,7 +23,9 @@ int main(int argc, char **argv) {
     printf("vktest: GPU \"%s\" Vulkan %u.%u.%u driver %#x\n", p.deviceName, VK_VERSION_MAJOR(p.apiVersion),
            VK_VERSION_MINOR(p.apiVersion), VK_VERSION_PATCH(p.apiVersion), p.driverVersion);
     float prio = 1; VkDeviceQueueCreateInfo q = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueCount = 1, .pQueuePriorities = &prio };
-    VkDeviceCreateInfo dci = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = 1, .pQueueCreateInfos = &q };
+    const char *dext[] = { "VK_EXT_external_memory_host" };
+    VkDeviceCreateInfo dci = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = 1, .pQueueCreateInfos = &q,
+                               .enabledExtensionCount = 1, .ppEnabledExtensionNames = dext };
     VkDevice d; r = vkCreateDevice(pd, &dci, NULL, &d); printf("vktest: device %d\n", r); if (r) return 4;
 #define DG(n) PFN_##n n = (PFN_##n)vkGetDeviceProcAddr(d, #n)
     DG(vkCreateBuffer); DG(vkGetBufferMemoryRequirements); DG(vkAllocateMemory); DG(vkBindBufferMemory); DG(vkMapMemory);
@@ -49,5 +52,30 @@ int main(int argc, char **argv) {
     r = vkQueueSubmit(qu, 1, &si, VK_NULL_HANDLE); VkResult w = vkQueueWaitIdle(qu);
     unsigned ok = 0; for (unsigned i = 0; i < (1 << 18); i++) ok += ptr[i] == 0x5a23beef;
     printf("vktest: submit %d wait %d: %u of %u words filled by the GPU -> %s\n", r, w, ok, 1u << 18, ok == 1u << 18 ? "PASS" : "FAIL");
-    return ok == 1u << 18 ? 0 : 6;
+    if (ok != 1u << 18) return 6;
+    /* Host import (VK_EXT_external_memory_host): the process's own pages, as an IOSurface's would be, filled by the GPU. */
+    DG(vkGetMemoryHostPointerPropertiesEXT); DG(vkFreeMemory); DG(vkDestroyBuffer); DG(vkResetCommandBuffer);
+    const size_t HL = 256 << 10;
+    unsigned *host = mmap(0, HL, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    memset(host, 0, HL);
+    VkMemoryHostPointerPropertiesEXT hp = { VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT };
+    r = vkGetMemoryHostPointerPropertiesEXT ? vkGetMemoryHostPointerPropertiesEXT(d, VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT, host, &hp) : -99;
+    printf("vktest: host pointer properties %d (types %#x)\n", r, hp.memoryTypeBits); if (r) return 7;
+    VkExternalMemoryBufferCreateInfo ebi = { VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO, .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT };
+    VkBufferCreateInfo hbci = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .pNext = &ebi, .size = HL, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+    VkBuffer hb; vkCreateBuffer(d, &hbci, NULL, &hb);
+    VkImportMemoryHostPointerInfoEXT imp = { VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT, .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT, .pHostPointer = host };
+    VkMemoryAllocateInfo hai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &imp, .allocationSize = HL, .memoryTypeIndex = 0 };
+    VkDeviceMemory hm; r = vkAllocateMemory(d, &hai, NULL, &hm); printf("vktest: host import %d\n", r); if (r) return 8;
+    vkBindBufferMemory(d, hb, hm, 0);
+    vkResetCommandBuffer(cb, 0);
+    vkBeginCommandBuffer(cb, &cbi); vkCmdFillBuffer(cb, hb, 0, VK_WHOLE_SIZE, 0x105a5a5a); vkEndCommandBuffer(cb);
+    r = vkQueueSubmit(qu, 1, &si, VK_NULL_HANDLE); w = vkQueueWaitIdle(qu);
+    unsigned hok = 0; for (unsigned i = 0; i < HL / 4; i++) hok += host[i] == 0x105a5a5a;
+    printf("vktest: host import fill %d/%d: %u of %u words in the process's own pages -> %s\n", r, w, hok, (unsigned)(HL / 4),
+           hok == HL / 4 ? "PASS" : "FAIL");
+    vkDestroyBuffer(d, hb, NULL); vkFreeMemory(d, hm, NULL);
+    host[0] = 1; /* the pages are still the process's after the free */
+    printf("vktest: pages still mapped after free -> PASS\n");
+    return hok == HL / 4 ? 0 : 9;
 }
