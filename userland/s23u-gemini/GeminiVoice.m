@@ -78,7 +78,7 @@ static BOOL gShown;
         gShown = NO;
         notify_post("com.s23u.gemini.answer");
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            if (!gShown) { glog(@"Siri did not take the answer: speaking it"); [self say:text]; } else self.busy = NO;
+            glog(@"speaking the answer (Siri shown %d)", gShown); [self say:text];  // Siri does not draw it yet: always speak
         });
     };
     if (test) [GeminiCore.shared ask:@"Presentati in una frase breve." history:nil completion:answered];
