@@ -379,7 +379,9 @@ impl Settings {
             uclamp_min: env_ms("ONEIOS_AUDIO_UCLAMP", 512, 0, 1024),
             perf_mode: if perf == "none" { PERF_NONE } else { PERF_LOW_LATENCY },
             mmap_want: match mmap.as_str() {
-                "" | "exclusive" => MmapWant::Exclusive,
+                // S23 Ultra: the DSP's MMAP exclusive start answers AAUDIO_ERROR_DISCONNECTED and the helper ended,
+                // so no sound at all; the mixer track (off) plays. exclusive stays available by name.
+                "exclusive" => MmapWant::Exclusive,
                 "shared" => MmapWant::Shared,
                 _ => MmapWant::Off,
             },
@@ -2333,9 +2335,9 @@ impl Helper {
             return libc::EIO;
         };
         if output {
-            if !passthrough {
-                self.host_volume_full();
-            }
+            // S23 Ultra: iOS scales the native PCM itself, so Android's speaker index goes to its maximum (it stayed at
+            // One UI's 5 of 15 and the ringtone was quiet); host_volume_restore puts One UI's index back at the end.
+            self.host_volume_full();
             // On hosted MMAP a new stream starts 5 ms above its floor until the writer sees on-time periods.
             let mut r = self.ring();
             let up = if r.continuous && !passthrough && self.settings.target_env_ms == 0 { 5 } else { 0 };
