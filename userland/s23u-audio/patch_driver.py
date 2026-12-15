@@ -2,9 +2,11 @@
 # idroid_audio.c (the version with the DigitalMic input). Only the WriteMix anchor moved (it is indented now).
 import sys
 src, dst = sys.argv[1], sys.argv[2]
+upstream = "--upstream" in sys.argv  # only the diagnosis events, none of OneiOS's speaker/clock patches
 s = open(src).read()
-def rep(old, new, what):
+def rep(old, new, what, always=False):
     global s
+    if upstream and not always: return
     assert s.count(old) == 1, f"{what}: {s.count(old)} matches"
     s = s.replace(old, new)
 rep("static int gSpeaker = -1;", """static bool speaker_record(int fd, const void *data, size_t size) {
@@ -33,17 +35,17 @@ rep("*outSeed = 1;", "*outSeed = gClockSeed[i];", "audio clock seed")
 # S/T input IO start/stop, s/t speaker IO start/stop).
 rep("""      write(gDemand, "R", 1);
       read(gMic, mainBuffer, size);""", """      ssize_t got = read(gMic, mainBuffer, size);
-      write(gDemand, got > 0 ? "R" : "E", 1);""", "mic read event")
+      write(gDemand, got > 0 ? "R" : "E", 1);""", "mic read event", True)
 rep("""  UInt32 n = gIOClients[i];
   pthread_mutex_unlock(&gLock);
   os_log(gLog, "device %u: IO started""", """  UInt32 n = gIOClients[i];
   pthread_mutex_unlock(&gLock);
   if (gDemand >= 0) write(gDemand, i == kInput ? "S" : "s", 1);
-  os_log(gLog, "device %u: IO started""", "start event")
+  os_log(gLog, "device %u: IO started""", "start event", True)
 rep("""  UInt32 n = gIOClients[i];
   pthread_mutex_unlock(&gLock);
   os_log(gLog, "device %u: IO stopped""", """  UInt32 n = gIOClients[i];
   pthread_mutex_unlock(&gLock);
   if (gDemand >= 0) write(gDemand, i == kInput ? "T" : "t", 1);
-  os_log(gLog, "device %u: IO stopped""", "stop event")
+  os_log(gLog, "device %u: IO stopped""", "stop event", True)
 open(dst, "w").write(s)
