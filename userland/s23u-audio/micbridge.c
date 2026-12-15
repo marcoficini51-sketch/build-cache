@@ -3,6 +3,7 @@
 // audiomxd keeps writing demand bytes records 48 kHz mono (VOICE_RECOGNITION) and writes it as stereo S16 to mic-pcm.
 // 200 ms without demand closes the recorder. Usage: micbridge [dir] (default /data/local/tmp/oneios).
 #include <aaudio/AAudio.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -25,6 +26,14 @@ static int make_fifo(const char *path) {
   return chmod(path, 0600);
 }
 
+// Without system_server an MMAP stream waits forever for scheduling_policy (as oneios-audio's mmap_off says):
+// AAudio_setMMapPolicy(NEVER) is a system API of libaaudio, looked up because the NDK does not declare it.
+static void mmap_never(void) {
+  int (*set)(int) = (int (*)(int))dlsym(RTLD_DEFAULT, "AAudio_setMMapPolicy");
+  if (set) set(1 /* AAUDIO_POLICY_NEVER */);
+  else fprintf(stderr, "micbridge: no AAudio_setMMapPolicy\n");
+}
+
 static AAudioStream *open_mic(void) {
   AAudioStreamBuilder *b;
   AAudioStream *s = NULL;
@@ -35,6 +44,7 @@ static AAudioStream *open_mic(void) {
   AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
   AAudioStreamBuilder_setInputPreset(b, AAUDIO_INPUT_PRESET_VOICE_RECOGNITION);
   AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
+  AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_NONE);
   aaudio_result_t r = AAudioStreamBuilder_openStream(b, &s);
   AAudioStreamBuilder_delete(b);
   if (r != AAUDIO_OK) {
@@ -64,6 +74,7 @@ int main(int argc, char **argv) {
     perror("micbridge: demand");
     return 1;
   }
+  mmap_never();
   fprintf(stderr, "micbridge: ready in %s\n", dir);
   char req[4096];
   int16_t mono[480];

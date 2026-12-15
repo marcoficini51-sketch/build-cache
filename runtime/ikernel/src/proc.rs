@@ -362,6 +362,26 @@ fn guest_env(gpath: &CStr, out: &mut [*const c_char; kGuestEnvCap]) -> usize {
             }
         }
     }
+    // S23U debugging: ONEIOS_IKERNEL_OSLOG=audiomxd,VoiceMemos sends those programs' os_log to stderr.
+    if let Ok(list) = std::env::var("ONEIOS_IKERNEL_OSLOG") {
+        let base = gpath.to_bytes().rsplit(|&b| b == b'/').next().unwrap_or(b"");
+        if n < out.len() && list.split(',').any(|w| !w.is_empty() && w.as_bytes() == base) {
+            out[n] = c"OS_ACTIVITY_DT_MODE=1".as_ptr();
+            n += 1;
+            // launchd gives daemons /dev/null as stderr: the log goes next to the guest root instead.
+            let mut f = [0u8; 160];
+            let name = std::str::from_utf8(base).unwrap_or("x");
+            let _ = std::io::Write::write_fmt(&mut &mut f[..150], format_args!("/data/oslog-{name}.txt"));
+            // SAFETY: f is NUL-terminated (zeroed, at most 150 bytes written).
+            unsafe {
+                let fd = libc::open(f.as_ptr().cast(), libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND, 0o644);
+                if fd >= 0 {
+                    libc::dup2(fd, 2);
+                    libc::close(fd);
+                }
+            }
+        }
+    }
     let panel = g_panel_env.load(Ordering::Relaxed);
     if !panel.is_null() && n < out.len() {
         out[n] = panel as *const c_char;
