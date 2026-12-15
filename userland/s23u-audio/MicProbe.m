@@ -24,33 +24,24 @@ static void check(void) {
     say(@"setActive %d %@", ok, e); e = nil;
     say(@"route %@", s.currentRoute);
     say(@"inputAvailable %d rate %.0f inCh %ld", s.isInputAvailable, s.sampleRate, (long)s.inputNumberOfChannels);
-    // Voice Memos writes AAC: try that encoder alone first.
-    NSURL *ua = [NSURL fileURLWithPath:@"/var/mobile/s23u/miccheck.m4a"];
-    AVAudioRecorder *ra = [[AVAudioRecorder alloc] initWithURL:ua settings:@{AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @1} error:&e];
-    say(@"AAC recorder %@ %@", ra, e); e = nil;
-    say(@"AAC prepare %d record %d", [ra prepareToRecord], [ra record]);
-    usleep(1500000);
-    say(@"AAC recording %d time %.2f", ra.isRecording, ra.currentTime);
-    [ra stop];
-    say(@"AAC file %@", [NSFileManager.defaultManager attributesOfItemAtPath:ua.path error:nil][NSFileSize]);
-    AudioStreamBasicDescription in = {48000, kAudioFormatLinearPCM, kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 4, 1, 4, 2, 16, 0};
-    AudioStreamBasicDescription out = {48000, kAudioFormatMPEG4AAC, 0, 0, 1024, 0, 2, 0, 0};
-    AudioConverterRef conv = NULL;
-    say(@"AudioConverterNew PCM->AAC %d", (int)AudioConverterNew(&in, &out, &conv));
-    if (conv) AudioConverterDispose(conv);
-    NSURL *u = [NSURL fileURLWithPath:@"/var/mobile/s23u/miccheck.caf"];
-    AVAudioRecorder *r = [[AVAudioRecorder alloc] initWithURL:u settings:@{AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @1} error:&e];
-    say(@"recorder %@ %@", r, e); e = nil;
-    say(@"prepare %d", [r prepareToRecord]);
-    say(@"record %d", [r record]);
-    r.meteringEnabled = YES;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        [r updateMeters];
-        say(@"after 3 s: recording %d time %.2f peak %.1f dB", r.isRecording, r.currentTime, [r peakPowerForChannel:0]);
+    for (AVAudioSessionPortDescription *p in s.availableInputs)
+        for (AVAudioSessionDataSourceDescription *d in p.dataSources)
+            say(@"source %@ id %@ patterns %@", d.dataSourceName, d.dataSourceID, d.supportedPolarPatterns);
+    // The same recorder in three modes: Default (iOS's mic DSP), Measurement (no DSP), VoiceChat.
+    NSArray *modes = @[AVAudioSessionModeDefault, AVAudioSessionModeMeasurement, AVAudioSessionModeVoiceChat];
+    for (NSString *m in modes) {
+        NSError *me = nil;
+        say(@"mode %@: set %d %@", m, [s setCategory:AVAudioSessionCategoryPlayAndRecord mode:m options:0 error:&me], me);
+        NSString *path = [NSString stringWithFormat:@"/var/mobile/s23u/miccheck-%@.caf", m];
+        AVAudioRecorder *r = [[AVAudioRecorder alloc] initWithURL:[NSURL fileURLWithPath:path] settings:@{AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @1} error:&me];
+        r.meteringEnabled = YES;
+        [r record];
+        float peak = -200;
+        for (int k = 0; k < 20; k++) { usleep(100000); [r updateMeters]; peak = MAX(peak, [r peakPowerForChannel:0]); }
+        say(@"mode %@: recording %d time %.2f peak %.1f dB route %@", m, r.isRecording, r.currentTime, peak, s.currentRoute.inputs.firstObject.selectedDataSource.dataSourceName);
         [r stop];
-        NSDictionary *a = [NSFileManager.defaultManager attributesOfItemAtPath:u.path error:nil];
-        say(@"file size %@", a[NSFileSize]);
-    });
+    }
+    say(@"done");
 }
 
 __attribute__((constructor)) static void init(void) {
