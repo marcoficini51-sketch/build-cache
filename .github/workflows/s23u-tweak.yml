@@ -17,7 +17,7 @@ jobs:
           A=userland/s23u-audio
           python3 $A/patch_driver.py $A/idroid_audio.c out/idroid_audio.c
           mkdir -p out/inc/CoreAudio
-          cp "$(xcrun -sdk macosx --show-sdk-path)/System/Library/Frameworks/CoreAudio.framework/Headers/AudioServerPlugIn.h" out/inc/CoreAudio/
+          cp "$(xcrun -sdk macosx --show-sdk-path)/System/Library/Frameworks/CoreAudio.framework/Headers/"*.h out/inc/CoreAudio/
           xcrun -sdk iphoneos clang -target arm64e-apple-ios16.0 -Iout/inc -O1 -Wall -Wno-unused-parameter -bundle \
             -framework CoreFoundation -framework CoreAudio -lobjc out/idroid_audio.c -o out/iDroidAudio
           codesign -f -s - -i dev.idroid.audio out/iDroidAudio
