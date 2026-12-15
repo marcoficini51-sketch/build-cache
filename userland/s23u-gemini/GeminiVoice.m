@@ -54,7 +54,7 @@ static BOOL gShown;
 
 - (void)tick {
     [self.rec updateMeters];
-    float p = [self.rec peakPowerForChannel:0];
+    float p = [self.rec averagePowerForChannel:0];  // average: the peak of a quiet room sat at -12 dB
     NSTimeInterval now = self.rec.currentTime;
     // The room's own level, from the first 0.4 s (the mic is at full scale: a fixed threshold took noise for a voice).
     if (now < 0.6) return;  // Siri's start chime, heard by the mic
