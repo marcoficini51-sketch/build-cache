@@ -14,5 +14,11 @@ jobs:
           $CC -dynamiclib $T/Placeholder.m -o out/s23u.dylib
           codesign -f -s - out/*.dylib
           lipo -info out/TweakInject.dylib
+          A=userland/s23u-audio
+          python3 $A/patch_driver.py $A/idroid_audio.c out/idroid_audio.c
+          xcrun -sdk iphoneos clang -target arm64e-apple-ios16.0 -O1 -Wall -Wno-unused-parameter -bundle \
+            -framework CoreFoundation -framework CoreAudio -lobjc out/idroid_audio.c -o out/iDroidAudio
+          codesign -f -s - -i dev.idroid.audio out/iDroidAudio
+          lipo -info out/iDroidAudio
       - uses: actions/upload-artifact@v4
         with: { name: tweak, path: out/* }

@@ -209,6 +209,42 @@ fn open_camera(flags: c_int, stream: u8) -> Sys {
     }
 }
 
+// Microphone (iDroid 9d2171f): audiomxd's DigitalMic writes a byte to mic-demand while it records and reads
+// 48 kHz stereo S16 from mic-pcm. Both FIFOs sit next to the guest root, made 0600 by the host's mic bridge.
+fn open_microphone(flags: c_int, demand: bool) -> Sys {
+    unsafe {
+        let want = if demand { O_RDWR } else { O_RDONLY };
+        if cbuf(&*crate::g_exe_path.get()) != c"/usr/libexec/audiomxd"
+            || flags & O_ACCMODE != want
+            || flags & O_NONBLOCK == 0
+        {
+            return Sys::fail(d::EACCES_);
+        }
+        let mut fifo = [0 as c_char; path::kMax];
+        let name = if demand { c"mic-demand.fifo" } else { c"mic-pcm.fifo" };
+        if snprintf(fifo.as_mut_ptr(), fifo.len(), c"%s/../%s".as_ptr(), path::root().as_ptr(), name.as_ptr())
+            >= fifo.len() as c_int
+        {
+            return Sys::fail(d::ENAMETOOLONG_);
+        }
+        let fd = open(fifo.as_ptr(), want | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+        if fd < 0 {
+            return host(fd);
+        }
+        let mut st = zeroed::<libc::stat>();
+        if fstat(fd, &mut st) != 0
+            || st.st_mode & S_IFMT != S_IFIFO
+            || st.st_uid != getuid()
+            || st.st_mode & 0o7777 != 0o600
+            || st.st_nlink != 1
+        {
+            close(fd);
+            return Sys::fail(d::EACCES_);
+        }
+        host(fd)
+    }
+}
+
 fn open_haptic(flags: c_int) -> Sys {
     unsafe {
         if cbuf(&*crate::g_exe_path.get()) != c"/usr/libexec/audiomxd" || flags & O_ACCMODE != O_WRONLY {
@@ -311,6 +347,8 @@ unsafe fn do_open(dirfd: i64, p: u64, dflags: c_int, mode: c_int) -> Sys {
             b"/dev/idroid-camera-stream" => return open_camera(lflags, 5),
             b"/dev/idroid-camera-front-stream" => return open_camera(lflags, 7),
             b"/dev/idroid-haptic" => return open_haptic(lflags),
+            b"/dev/idroid-mic-pcm" => return open_microphone(lflags, false),
+            b"/dev/idroid-mic-demand" => return open_microphone(lflags, true),
             b"/dev/btwake" if crate::bt::is_available() => return crate::bt::open_wake(lflags),
             b"/dev/cu.bluetooth" | b"/dev/uart.bluetooth" | b"/dev/bt-hci" if crate::bt::is_available() => {
                 return crate::bt::open_device(lflags)
@@ -902,7 +940,17 @@ fn is_kgsl(fd: c_int) -> bool {
         return false;
     }
     let mut st = unsafe { zeroed::<libc::stat>() };
-    unsafe { fstat(fd, &mut st) == 0 && st.st_mode & S_IFMT == S_IFCHR && st.st_rdev as u64 == rdev }
+    if unsafe { fstat(fd, &mut st) } != 0 {
+        return false;
+    }
+    if st.st_mode & S_IFMT == S_IFCHR {
+        return st.st_rdev as u64 == rdev;
+    }
+    // KGSL's fences (sync_file) and exported buffers (dma-buf) are anonymous inodes: their ioctls go through too.
+    let mut link = [0u8; 64];
+    let path = format!("/proc/self/fd/{fd}\0");
+    let n = unsafe { readlink(path.as_ptr().cast(), link.as_mut_ptr().cast(), link.len()) };
+    n > 0 && (link[..n as usize].starts_with(b"anon_inode:sync_file") || link[..n as usize].starts_with(b"/dmabuf"))
 }
 
 unsafe fn do_ioctl(a: &[u64]) -> Sys {

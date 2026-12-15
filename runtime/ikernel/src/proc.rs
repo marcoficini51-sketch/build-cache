@@ -453,7 +453,39 @@ fn service_dylib(program: &CStr) -> Option<&'static [u8]> {
         logf!("ikernel: sapd: Mescal client requested for %s", program.as_ptr());
         return Some(MESCAL);
     }
+    if (is_program_base(path, b"SpringBoard") || find(path, b"/Siri.app/").is_some()) && springboard_tweak_exists() {
+        logf!("ikernel: tweaks: injecting /var/jb/usr/lib/TweakInject.dylib into %s", program.as_ptr());
+        return Some(kTweakInjectPath.to_bytes());
+    }
     wants_ultra_island_dylib(path, is_program_base(path, b"SpringBoard") && ultra_island_dylib_exists())
+}
+
+// shortcut: SpringBoard and Siri.app only, one injector (no ElleKit chain); jailbreak.rs::extra_dyld_inserts_for
+// is the full policy once apps need tweaks too.
+const kTweakInjectPath: &CStr = c"/var/jb/usr/lib/TweakInject.dylib";
+
+fn springboard_tweak_exists() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let gates = *ON.get_or_init(|| {
+        std::env::var("ONEIOS_IKERNEL_JAILBREAK").as_deref() == Ok("1")
+            && std::env::var("ONEIOS_IKERNEL_TWEAKS").as_deref() == Ok("1")
+    });
+    if !gates {
+        return false;
+    }
+    let mut hp = [0u8; path::kMax];
+    if path::resolve(kTweakInjectPath, true, &mut hp, None, None) != 0 {
+        return false;
+    }
+    let mut safe = [0u8; path::kMax];
+    // ikernel's Safe Mode marker suppresses third-party injection after crash loops.
+    if path::resolve(c"/var/jb/.oneios_safe_mode", true, &mut safe, None, None) == 0
+        && unsafe { libc::access(safe.as_ptr().cast(), libc::F_OK) } == 0
+    {
+        return false;
+    }
+    // SAFETY: hp is NUL-terminated by path::resolve.
+    unsafe { libc::access(hp.as_ptr().cast(), libc::R_OK) == 0 }
 }
 
 fn ultra_island_dylib_exists() -> bool {
