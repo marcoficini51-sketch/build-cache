@@ -1,0 +1,35 @@
+# Turnip (KGSL backend) for iOS processes on the S23 Ultra under ikernel: cross-built on Linux.
+name: s23u-turnip-kgsl
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm ninja-build python3-mako python3-yaml python3-packaging bison flex glslang-tools
+          pip install --break-system-packages -q 'meson>=1.4'
+      - name: iPhoneOS SDK (theos/sdks)
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git sdks
+          git -C sdks sparse-checkout set iPhoneOS16.5.sdk
+          ls sdks/iPhoneOS16.5.sdk/usr/include/c++/v1 | head -3 || true
+      - name: Mesa (Droid-VM pin)
+        run: |
+          git init -q mesa && cd mesa
+          git fetch -q --depth 1 https://github.com/Droid-VM/mesa.git cecc0e96d7193c72356a31abb0cc589e4fc0415e
+          git checkout -q FETCH_HEAD
+          for p in "$GITHUB_WORKSPACE"/userland/s23u-kgsl/patches/*.patch; do [ -e "$p" ] && git apply "$p"; done; true
+      - name: Build
+        run: userland/s23u-kgsl/build.sh "$PWD/sdks/iPhoneOS16.5.sdk" "$PWD/mesa" "$PWD/out" 2>&1 | tail -150
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: turnip-kgsl-ios
+          path: |
+            out/libvulkan_freedreno.dylib
+            out/vktest
+            out/build/meson-logs/meson-log.txt
