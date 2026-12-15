@@ -1,0 +1,17 @@
+name: s23u-jailbreak
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y zstd
+      - name: Assemble Procursus + Sileo bootstrap
+        run: |
+          cd tools/oneios-tool
+          cargo run --release -p oneios-tool -- build ikernel jailbreak 2>&1 | tail -40
+      - run: find . -path '*ikernel-cache/jailbreak*' -type f | head
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jailbreak
+          path: '**/ikernel-cache/jailbreak/*'
