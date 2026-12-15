@@ -24,7 +24,8 @@ jobs:
           git checkout -q FETCH_HEAD
           for p in "$GITHUB_WORKSPACE"/userland/s23u-kgsl/patches/*.patch; do [ -e "$p" ] && git apply "$p"; done; true
       - name: Build
-        run: userland/s23u-kgsl/build.sh "$PWD/sdks/iPhoneOS16.5.sdk" "$PWD/mesa" "$PWD/out" 2>&1 | tail -150
+        shell: bash
+        run: set -o pipefail; bash userland/s23u-kgsl/build.sh "$PWD/sdks/iPhoneOS16.5.sdk" "$PWD/mesa" "$PWD/out" 2>&1 | tail -150
       - uses: actions/upload-artifact@v4
         if: always()
         with:
