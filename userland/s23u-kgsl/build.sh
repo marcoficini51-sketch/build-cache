@@ -18,8 +18,8 @@ ranlib = 'llvm-ranlib'
 c_args = [$FL]
 cpp_args = [$FL, '-stdlib=libc++']
 objc_args = [$FL]
-c_link_args = ['-target', '$T', '-isysroot', '$SDK', '-fuse-ld=lld', '-Wl,-undefined,dynamic_lookup']
-cpp_link_args = ['-target', '$T', '-isysroot', '$SDK', '-fuse-ld=lld', '-Wl,-undefined,dynamic_lookup', '-stdlib=libc++']
+c_link_args = ['-target', '$T', '-isysroot', '$SDK', '-fuse-ld=lld']
+cpp_link_args = ['-target', '$T', '-isysroot', '$SDK', '-fuse-ld=lld', '-stdlib=libc++']
 [host_machine]
 system = 'darwin'
 subsystem = 'ios'

@@ -28,3 +28,9 @@ edit('src/freedreno/vulkan/tu_knl_kgsl.cc',
                                          &device->submit_mutex, &abstime);
 #endif''')
 edit('src/freedreno/vulkan/tu_knl_kgsl.cc', '#include "util/timespec.h"\n', '#include "util/timespec.h"\n#include "util/os_time.h"\n')
+# Mesa's entrypoint tables reference optional (weak) functions that this build leaves out: Mach-O needs them looked up
+# at load time (absent ones bind to NULL) instead of failing the link.
+edit('src/freedreno/vulkan/meson.build',
+     "  link_args : [vulkan_icd_link_args, ld_args_bsymbolic, ld_args_gc_sections, ld_args_build_id],",
+     "  link_args : [vulkan_icd_link_args, ld_args_bsymbolic, ld_args_gc_sections, ld_args_build_id,\n"
+     "               host_machine.system() == 'darwin' ? ['-Wl,-undefined,dynamic_lookup'] : []],")
