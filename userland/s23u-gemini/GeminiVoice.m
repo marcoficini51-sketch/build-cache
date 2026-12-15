@@ -4,6 +4,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 #import "GeminiCore.h"
+#include <notify.h>
 
 static void glog(NSString *fmt, ...) {
     va_list ap; va_start(ap, fmt);
@@ -74,11 +75,25 @@ static void glog(NSString *fmt, ...) {
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)s didFinishSpeechUtterance:(AVSpeechUtterance *)u { self.busy = NO; }
 @end
 
+// Siri only rings the bell: its own recognizer fails and it closes within seconds, taking any recording with it.
+// SpringBoard, always up and with the microphone granted, listens, asks Gemini and speaks.
 __attribute__((constructor)) static void gemini_init(void) {
-    if (![NSProcessInfo.processInfo.processName isEqualToString:@"Siri"]) return;
+    NSString *proc = NSProcessInfo.processInfo.processName;
+    if ([proc isEqualToString:@"Siri"]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+                static NSDate *last;
+                if (last && -last.timeIntervalSinceNow < 4) return;
+                last = NSDate.date;
+                glog(@"Siri active: asking SpringBoard to listen");
+                notify_post("com.s23u.gemini.listen");
+            }];
+        return;
+    }
+    if (![proc isEqualToString:@"SpringBoard"]) return;
     static GVoice *v;
     v = [GVoice new];
-    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
-        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { glog(@"Siri active"); [v listen]; }];
-    glog(@"loaded in Siri pid %d", getpid());
+    int token;
+    notify_register_dispatch("com.s23u.gemini.listen", &token, dispatch_get_main_queue(), ^(int t) { [v listen]; });
+    glog(@"SpringBoard ready, pid %d", getpid());
 }
