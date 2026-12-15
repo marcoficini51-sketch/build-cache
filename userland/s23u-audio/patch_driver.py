@@ -80,4 +80,109 @@ tone = """      static UInt32 phase;
       int16_t* t = (int16_t*)mainBuffer;
       for (UInt32 k = 0; k < frames; ++k, ++phase) t[2 * k] = t[2 * k + 1] = (phase % 96) < 48 ? 8000 : -8000;"""
 s = s.replace("      MIC_EXTRA\n", tone + "\n" if "--tone" in sys.argv else "")
+# S23U, from the S25 Ultra's working mic (OneiOS staged/audio.rs, fix-mic-capture + fix-mic-volume):
+# VirtualAudio (Voice Memos, Camera) drops a Mic with no input volume range and fails the recording route
+# without a settable 'dsrc' multi-selector, so those apps never start the mic. Give it both.
+rep("""  kObjMic, kObjInput, kObjSource
+};""", """  kObjMic, kObjInput, kObjSource, kObjMicVolume
+};
+static const UInt32 kMicSourceIDs[4] = {'mc01', 'mc02', 'mc03', 'mc04'};
+static const CFStringRef kMicSourceNames[4] = {CFSTR("Bottom"), CFSTR("Front"), CFSTR("Back"), CFSTR("Bottom 2")};
+static UInt32 gMicSel[4] = {'mc01'}, gMicSelCount = 1;
+static Float32 gMicVol = 1;  // shortcut: reported only, the host records at full scale""", "mic objects", True)
+rep("""        case kAudioSelectorControlPropertyCurrentItem:
+        case kAudioSelectorControlPropertyAvailableItems: PUT(UInt32, 1);
+        case kAudioSelectorControlPropertyItemName: PUT(CFStringRef, CFSTR("Bottom"));""",
+"""        case kAudioSelectorControlPropertyCurrentItem: {
+          pthread_mutex_lock(&gLock);
+          UInt32 sel[4], n = gMicSelCount;
+          memcpy(sel, gMicSel, sizeof sel);
+          pthread_mutex_unlock(&gLock);
+          return put_array(sel, n, sizeof(UInt32), inSize, outSize, out);
+        }
+        case kAudioSelectorControlPropertyAvailableItems:
+          return put_array(kMicSourceIDs, 4, sizeof(UInt32), inSize, outSize, out);
+        case kAudioSelectorControlPropertyItemName: {
+          UInt32 id = qualifierSize >= sizeof(UInt32) && qualifier ? *(const UInt32*)qualifier : 'mc01';
+          UInt32 i = id - 'mc01';
+          PUT(CFStringRef, kMicSourceNames[i < 4 ? i : 0]);
+        }""", "mic sources", True)
+rep("""    case kObjInput:
+    case kObjActuator:
+#endif""", """    case kObjMicVolume:
+      switch (a->mSelector) {
+        case kAudioObjectPropertyBaseClass: PUT(AudioClassID, kAudioLevelControlClassID);
+        case kAudioObjectPropertyClass: PUT(AudioClassID, kAudioVolumeControlClassID);
+        case kAudioObjectPropertyOwner: PUT(AudioObjectID, kObjInput);
+        case kAudioObjectPropertyOwnedObjects: return put_array(stream, 0, sizeof(AudioObjectID), inSize, outSize, out);
+        case kAudioControlPropertyScope: PUT(UInt32, kAudioObjectPropertyScopeInput);
+        case kAudioControlPropertyElement: PUT(UInt32, kAudioObjectPropertyElementMain);
+        case kAudioLevelControlPropertyScalarValue: PUT(Float32, gMicVol);
+        case kAudioLevelControlPropertyDecibelValue: PUT(Float32, -64 * (1 - gMicVol));  // linear -64..0 dB
+        case kAudioLevelControlPropertyDecibelRange: {
+          static const AudioValueRange kRange = {-64, 0};
+          PUT(AudioValueRange, kRange);
+        }
+        case kAudioLevelControlPropertyConvertScalarToDecibels: {
+          *outSize = sizeof(Float32);
+          if (out) {
+            if (inSize < sizeof(Float32)) return kAudioHardwareBadPropertySizeError;
+            *(Float32*)out = -64 * (1 - *(const Float32*)out);
+          }
+          return kAudioHardwareNoError;
+        }
+        case kAudioLevelControlPropertyConvertDecibelsToScalar: {
+          *outSize = sizeof(Float32);
+          if (out) {
+            if (inSize < sizeof(Float32)) return kAudioHardwareBadPropertySizeError;
+            *(Float32*)out = 1 + *(const Float32*)out / 64;
+          }
+          return kAudioHardwareNoError;
+        }
+      }
+      break;
+    case kObjInput:
+    case kObjActuator:
+#endif""", "mic volume object", True)
+rep("""            static const AudioObjectID children[] = {kObjMic, kObjSource};
+            return put_array(children, present ? 2 : 0,""", """            static const AudioObjectID children[] = {kObjMic, kObjSource, kObjMicVolume};
+            return put_array(children, present ? 3 : 0,""", "mic children", True)
+rep("""          static const AudioObjectID source = kObjSource;
+          return put_array(&source, input && present, sizeof(AudioObjectID), inSize, outSize, out);""",
+"""          static const AudioObjectID controls[] = {kObjSource, kObjMicVolume};
+          return put_array(controls, input && present ? 2 : 0, sizeof(AudioObjectID), inSize, outSize, out);""", "mic controls", True)
+rep("""  if ((object == kObjInput || object == kObjMic) && !mic_available()) return false;""",
+"""  if ((object == kObjInput || object == kObjMic) && !mic_available()) return false;
+  if (object == kObjSource) return selector == kAudioSelectorControlPropertyCurrentItem;
+  if (object == kObjMicVolume)
+    return selector == kAudioLevelControlPropertyScalarValue || selector == kAudioLevelControlPropertyDecibelValue;""", "mic settable", True)
+rep("""    case kAudioStreamPropertyIsActive:
+      return kAudioHardwareNoError;
+""", """    case kAudioStreamPropertyIsActive:
+      return kAudioHardwareNoError;
+#if !IDROID_AUDIO_MAC
+    case kAudioSelectorControlPropertyCurrentItem: {  // every source is the one Android mic: accept any set
+      UInt32 n = inDataSize / sizeof(UInt32);
+      if (n < 1 || n > 4) return kAudioHardwareBadPropertySizeError;
+      pthread_mutex_lock(&gLock);
+      memcpy(gMicSel, inData, n * sizeof(UInt32));
+      gMicSelCount = n;
+      pthread_mutex_unlock(&gLock);
+      if (gHost) gHost->PropertiesChanged(gHost, kObjSource, 1, address);
+      return kAudioHardwareNoError;
+    }
+    case kAudioLevelControlPropertyScalarValue:
+    case kAudioLevelControlPropertyDecibelValue: {
+      if (inDataSize != sizeof(Float32)) return kAudioHardwareBadPropertySizeError;
+      Float32 v = *(const Float32*)inData;
+      if (address->mSelector == kAudioLevelControlPropertyDecibelValue) v = 1 + v / 64;
+      gMicVol = v < 0 ? 0 : v > 1 ? 1 : v;
+      static const AudioObjectPropertyAddress addrs[2] = {
+          {kAudioLevelControlPropertyScalarValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain},
+          {kAudioLevelControlPropertyDecibelValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain}};
+      if (gHost) gHost->PropertiesChanged(gHost, kObjMicVolume, 2, addrs);
+      return kAudioHardwareNoError;
+    }
+#endif
+""", "mic set", True)
 open(dst, "w").write(s)
