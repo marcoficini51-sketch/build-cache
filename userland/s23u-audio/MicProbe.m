@@ -3,6 +3,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <AudioToolbox/AudioToolbox.h>
 
 static NSMutableString *gOut;
@@ -177,6 +178,19 @@ __attribute__((constructor)) static void init(void) {
     if ([NSProcessInfo.processInfo.processName isEqualToString:@"SpringBoard"]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{
             // asks cameracaptured for the capture mic, so its probe logs why there is none
+            Class fa = NSClassFromString(@"AVCaptureFigAudioDevice");
+            NSMutableString *ms = [NSMutableString stringWithString:@"AVCaptureFigAudioDevice:"];
+            for (int meta = 0; meta < 2; meta++) {
+                unsigned k = 0; Method *mm = class_copyMethodList(meta ? object_getClass((id)fa) : fa, &k);
+                for (unsigned j = 0; j < k; j++) [ms appendFormat:@" %c%s %s", meta ? '+' : '-', sel_getName(method_getName(mm[j])), method_getTypeEncoding(mm[j])];
+                free(mm);
+            }
+            SEL ns = NSSelectorFromString(@"_newFigCaptureSources");
+            if ([fa respondsToSelector:ns]) {
+                CFArrayRef src = ((CFArrayRef (*)(id, SEL))objc_msgSend)((id)fa, ns);
+                [ms appendFormat:@"\n_newFigCaptureSources -> %ld", src ? (long)CFArrayGetCount(src) : -1L];
+            }
+            [[ms stringByAppendingString:@"\n"] writeToFile:@"/var/mobile/s23u/figaudio.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
             AVCaptureDevice *d = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio];
             NSString *t = [NSString stringWithFormat:@"%@ SpringBoard capture mic: %@\n", NSDate.date, d];
             NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/s23u/gemini.txt"];
