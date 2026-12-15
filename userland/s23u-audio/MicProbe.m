@@ -6,13 +6,15 @@
 #import <AudioToolbox/AudioToolbox.h>
 
 static NSMutableString *gOut;
+static NSString *gPath = @"/var/mobile/s23u/miccheck.txt";
+static BOOL gAllLogs;  // cameracaptured: every os_log line that talks about audio
 static void say(NSString *fmt, ...) {
     if (!gOut) return;
     va_list ap; va_start(ap, fmt);
     @synchronized (gOut) {
     [gOut appendString:[[NSString alloc] initWithFormat:fmt arguments:ap]]; [gOut appendString:@"\n"];
     va_end(ap);
-    [gOut writeToFile:@"/var/mobile/s23u/miccheck.txt" atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    [gOut writeToFile:gPath atomically:NO encoding:NSUTF8StringEncoding error:nil];
     }
 }
 
@@ -22,7 +24,7 @@ static void say(NSString *fmt, ...) {
 extern void _os_log_impl(void *dso, os_log_t log, os_log_type_t type, const char *format, uint8_t *buf, uint32_t size);
 static void my_os_log_impl(void *dso, os_log_t log, os_log_type_t type, const char *format, uint8_t *buf, uint32_t size) {
     static __thread BOOL inside;
-    if (gOut && !inside && format && strstr(format, " -- ")) {
+    if (gOut && !inside && format && (gAllLogs ? (strcasestr(format, "audio") || strcasestr(format, "mic") || strcasestr(format, "source")) : strstr(format, " -- ") != NULL)) {
         inside = YES;
         NSMutableString *a = [NSMutableString string];
         uint32_t i = 2;
@@ -146,9 +148,24 @@ __attribute__((constructor)) static void init(void) {
     // Unattended test: when /var/mobile/s23u/autotest exists, SpringBoard itself runs the check 40 s after it starts
     // (it is granted the microphone in TCC), writing miccheck.txt like Voice Memos does.
     if ([NSProcessInfo.processInfo.processName isEqualToString:@"SpringBoard"]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{
+            // asks cameracaptured for the capture mic, so its probe logs why there is none
+            AVCaptureDevice *d = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio];
+            NSString *t = [NSString stringWithFormat:@"%@ SpringBoard capture mic: %@\n", NSDate.date, d];
+            NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/s23u/gemini.txt"];
+            [h seekToEndOfFile]; [h writeData:[t dataUsingEncoding:NSUTF8StringEncoding]]; [h closeFile];
+        });
         if (![NSFileManager.defaultManager fileExistsAtPath:@"/var/mobile/s23u/autotest"]) return;
         gOut = [NSMutableString stringWithFormat:@"# SpringBoard pid %d\n", getpid()];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{ check(); });
+        return;
+    }
+    if ([NSProcessInfo.processInfo.processName isEqualToString:@"cameracaptured"]) {
+        gPath = @"/var/mobile/s23u/camcap.txt"; gAllLogs = YES;
+        gOut = [NSMutableString stringWithFormat:@"# cameracaptured pid %d uid %d\n", getpid(), getuid()];
+        Method m = class_getInstanceMethod(NSError.class, @selector(initWithDomain:code:userInfo:));
+        gOrigErr = (void *)method_setImplementation(m, (IMP)spyErr);
+        say(@"start");
         return;
     }
     if (![NSProcessInfo.processInfo.processName isEqualToString:@"VoiceMemos"]) return;
