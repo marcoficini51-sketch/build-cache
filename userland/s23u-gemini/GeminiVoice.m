@@ -7,6 +7,7 @@
 #include <notify.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#include <mach-o/dyld.h>
 
 static void glog(NSString *fmt, ...) {
     va_list ap; va_start(ap, fmt);
@@ -124,7 +125,10 @@ static void siriShow(void) {
     notify_post("com.s23u.gemini.shown");
 }
 static void siriHooks(void) {
+    static BOOL done;
     Class k = NSClassFromString(@"AFUISiriSession");
+    if (done || !k) return;
+    done = YES;
     Method m1 = class_getInstanceMethod(k, @selector(assistantConnection:requestFailedWithError:requestClass:));
     Method m2 = class_getInstanceMethod(k, @selector(assistantConnection:receivedCommand:completion:));
     if (m1) oFail = (void *)method_setImplementation(m1, (IMP)hFail);
@@ -137,6 +141,7 @@ static void siriHooks(void) {
     int token;
     notify_register_dispatch("com.s23u.gemini.answer", &token, dispatch_get_main_queue(), ^(int t) { siriShow(); });
 }
+static void imageAdded(const struct mach_header *mh, intptr_t slide) { siriHooks(); }
 
 
 // Live view for unattended tests: while /var/mobile/s23u/screen-on exists, SpringBoard writes the screen, a third
@@ -160,7 +165,7 @@ static void screenLoop(void) {
 __attribute__((constructor)) static void gemini_init(void) {
     NSString *proc = NSProcessInfo.processInfo.processName;
     if ([proc isEqualToString:@"Siri"]) {
-        dispatch_async(dispatch_get_main_queue(), ^{ siriHooks(); });
+        _dyld_register_func_for_add_image(imageAdded);  // hook AFUISiriSession the moment AssistantUI is there
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
             queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
                 static NSDate *last;
