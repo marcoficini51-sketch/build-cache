@@ -99,6 +99,14 @@ static void installSpy(void) {
             mediaType:AVMediaTypeAudio position:AVCaptureDevicePositionUnspecified];
         say(@"AUDIO discovered %@", ds.devices);
         say(@"VIDEO default %@", [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo]);
+        for (NSString *cn in @[@"AVCaptureFigAudioDevice", @"AVCaptureDevice"]) {
+            Class k = NSClassFromString(cn); unsigned n = 0;
+            Method *ms = class_copyMethodList(object_getClass(k), &n);
+            NSMutableArray *names = [NSMutableArray array];
+            for (unsigned i = 0; i < n; i++) { NSString *x = NSStringFromSelector(method_getName(ms[i])); if ([x.lowercaseString containsString:@"audio"] || [cn hasPrefix:@"AVCaptureFig"]) [names addObject:x]; }
+            free(ms);
+            say(@"CLASS %@ %@", cn, names);
+        }
     });
 }
 
