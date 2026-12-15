@@ -32,6 +32,22 @@ static BOOL gShown;
 @property(nonatomic) float floorDb;
 @end
 
+static AVSpeechSynthesisVoice *bestVoice(void) {
+    // Best Italian voice on the phone: a Siri voice first, then premium, enhanced, the default last.
+    static AVSpeechSynthesisVoice *best;
+    if (best) return best;
+    NSMutableString *all = [NSMutableString string];
+    NSInteger score = -1;
+    for (AVSpeechSynthesisVoice *v in AVSpeechSynthesisVoice.speechVoices) {
+        if (![v.language hasPrefix:@"it"]) continue;
+        [all appendFormat:@" %@(%ld)", v.identifier, (long)v.quality];
+        NSInteger sc = v.quality * 10 + ([v.identifier.lowercaseString containsString:@"siri"] ? 100 : 0);
+        if (sc > score) { score = sc; best = v; }
+    }
+    glog(@"Italian voices:%@ -> %@", all, best.identifier);
+    return best ?: [AVSpeechSynthesisVoice voiceWithLanguage:@"it-IT"];
+}
+
 @implementation GVoice
 - (void)listen {
     if (self.busy) return;
@@ -88,7 +104,7 @@ static BOOL gShown;
 - (void)say:(NSString *)text {
     if (!self.tts) { self.tts = [AVSpeechSynthesizer new]; self.tts.delegate = self; }
     AVSpeechUtterance *u = [AVSpeechUtterance speechUtteranceWithString:text];
-    u.voice = [AVSpeechSynthesisVoice voiceWithLanguage:@"it-IT"];
+    u.voice = bestVoice();
     [self.tts speakUtterance:u];
 }
 
