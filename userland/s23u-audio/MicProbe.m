@@ -7,11 +7,42 @@
 
 static NSMutableString *gOut;
 static void say(NSString *fmt, ...) {
+    if (!gOut) return;
     va_list ap; va_start(ap, fmt);
+    @synchronized (gOut) {
     [gOut appendString:[[NSString alloc] initWithFormat:fmt arguments:ap]]; [gOut appendString:@"\n"];
     va_end(ap);
     [gOut writeToFile:@"/var/mobile/s23u/miccheck.txt" atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    }
 }
+
+// Voice Memos' own os_log lines ("%s -- Recording failed - error: %@"), decoded from os_log's argument buffer:
+// header 2 bytes, then items of {descriptor, size, data}; descriptor >> 4: 0 scalar, 2 C string, 4 object.
+#include <os/log.h>
+extern void _os_log_impl(void *dso, os_log_t log, os_log_type_t type, const char *format, uint8_t *buf, uint32_t size);
+static void my_os_log_impl(void *dso, os_log_t log, os_log_type_t type, const char *format, uint8_t *buf, uint32_t size) {
+    static __thread BOOL inside;
+    if (gOut && !inside && format && strstr(format, " -- ")) {
+        inside = YES;
+        NSMutableString *a = [NSMutableString string];
+        uint32_t i = 2;
+        for (int n = 0; buf && size > 1 && n < buf[1] && i + 2 <= size; n++) {
+            uint8_t d = buf[i], sz = buf[i + 1]; i += 2;
+            if (i + sz > size) break;
+            uint64_t v = 0; memcpy(&v, buf + i, sz < 8 ? sz : 8);
+            int kind = d >> 4;
+            if (kind == 4 && sz == 8 && v) [a appendFormat:@" | %@", (__bridge id)(void *)v];
+            else if (kind == 2 && sz == 8 && v) [a appendFormat:@" | %s", (const char *)v];
+            else [a appendFormat:@" | 0x%llx", v];
+            i += sz;
+        }
+        say(@"LOG %d %s%@", type, format, a);
+        inside = NO;
+    }
+    _os_log_impl(dso, log, type, format, buf, size);
+}
+__attribute__((used, section("__DATA,__interpose"))) static const struct { const void *r, *o; } kInterpose[] = {
+    {(const void *)my_os_log_impl, (const void *)_os_log_impl}};
 
 
 // Error spy: every NSError Voice Memos makes, with its domain, code, text and the frames that made it.
