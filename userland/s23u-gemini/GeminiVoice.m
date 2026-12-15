@@ -62,8 +62,9 @@ static BOOL gShown;
     [self.rec stop];
     NSData *wav = [NSData dataWithContentsOfURL:self.rec.url];
     glog(@"stop at %.1f s, heard %d, %lu bytes", now, self.heard, (unsigned long)wav.length);
-    if (!self.heard) { [self say:@"Non ho sentito niente."]; return; }
-    [GeminiCore.shared askAudio:wav completion:^(NSString *answer, NSError *err) {
+    BOOL test = [NSFileManager.defaultManager fileExistsAtPath:@"/var/mobile/s23u/gemini-test"];  // unattended tests: a fixed question
+    if (!self.heard && !test) { [self say:@"Non ho sentito niente."]; return; }
+    void (^done)(NSString *, NSError *) = ^(NSString *answer, NSError *err) {
         glog(@"gemini: %@ %@", answer, err);
         NSString *text = answer ?: @"Non riesco a raggiungere Gemini.";
         [text writeToFile:@"/var/mobile/s23u/gemini-answer.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
@@ -72,7 +73,9 @@ static BOOL gShown;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             if (!gShown) { glog(@"Siri did not take the answer: speaking it"); [self say:text]; } else self.busy = NO;
         });
-    }];
+    };
+    if (test) [GeminiCore.shared ask:@"Presentati in una frase breve." history:nil completion:done];
+    else [GeminiCore.shared askAudio:wav completion:done];
 }
 
 - (void)say:(NSString *)text {
