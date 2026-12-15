@@ -2,22 +2,17 @@ name: s23u-tweak
 on: workflow_dispatch
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s 20 >/dev/null
-          sudo apt-get install -y -qq lld-20 llvm-20
-      - run: |
-          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git sdks
-          git -C sdks sparse-checkout set iPhoneOS16.5.sdk
       - shell: bash
         run: |
           set -euo pipefail
-          SDK="$PWD/sdks/iPhoneOS16.5.sdk"; T=userland/s23u-gemini/tweak; mkdir -p out
-          CC="clang-20 -target arm64e-apple-ios15.0 -isysroot $SDK -fuse-ld=/usr/bin/ld64.lld-20 -Wl,-adhoc_codesign -fobjc-arc -O2"
+          T=userland/s23u-gemini/tweak; mkdir -p out
+          CC="xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=15.0 -fobjc-arc -O2"
           $CC -dynamiclib -framework Foundation $T/SiriProbe.m -install_name /var/jb/usr/lib/TweakInject.dylib -o out/TweakInject.dylib
           $CC -dynamiclib $T/Placeholder.m -o out/s23u.dylib
-          llvm-objdump-20 --macho --private-header out/TweakInject.dylib | head -8
+          codesign -f -s - out/*.dylib
+          lipo -info out/TweakInject.dylib
       - uses: actions/upload-artifact@v4
         with: { name: tweak, path: out/* }
