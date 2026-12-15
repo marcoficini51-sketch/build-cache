@@ -1,0 +1,16 @@
+# Which Xcode / iOS SDKs the GitHub-hosted macOS images carry (to pick one for the iOS-side Metal build).
+name: probe-xcode
+on: workflow_dispatch
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: |
+          sw_vers; uname -m
+          ls -d /Applications/Xcode*.app
+          for x in /Applications/Xcode*.app; do echo "== $x"; DEVELOPER_DIR=$x/Contents/Developer xcodebuild -version | head -1; DEVELOPER_DIR=$x/Contents/Developer xcodebuild -showsdks | grep -i iphoneos; done
