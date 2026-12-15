@@ -156,7 +156,7 @@ int main(int argc, char **argv) {
     int lead = fade == 0 ? 480 : 0;
     memset(out, 0, sizeof out);
     for (int i = 0; i < n; i++) {
-      int v = mono[i] / 8;  // headroom: iOS's input chain adds its own gain
+      int v = mono[i];  // full scale: at /8 the voice sat in the noise and Gemini heard nothing
       if (fade + i < 48) v = v * (fade + i) / 48;
       out[(lead + i) * 2] = out[(lead + i) * 2 + 1] = (int16_t)v;
     }

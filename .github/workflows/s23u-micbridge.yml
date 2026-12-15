@@ -1,0 +1,12 @@
+name: s23u-micbridge
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          T="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir out && "$T/aarch64-linux-android30-clang" -O2 -Wall userland/s23u-audio/micbridge.c -laaudio -o out/micbridge
+      - uses: actions/upload-artifact@v4
+        with: { name: micbridge, path: out/micbridge }
