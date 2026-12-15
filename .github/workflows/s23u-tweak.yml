@@ -10,7 +10,8 @@ jobs:
           set -euo pipefail
           T=userland/s23u-gemini/tweak; mkdir -p out
           CC="xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=15.0 -fobjc-arc -O2"
-          $CC -dynamiclib -framework Foundation $T/SiriProbe.m -install_name /var/jb/usr/lib/TweakInject.dylib -o out/TweakInject.dylib
+          $CC -dynamiclib -framework Foundation $T/SiriProbe.m -install_name /var/jb/usr/lib/TweakInject.dylib -o out/SiriProbe.dylib
+          $CC -dynamiclib -framework Foundation -framework AVFAudio userland/s23u-audio/MicProbe.m -install_name /var/jb/usr/lib/TweakInject.dylib -o out/TweakInject.dylib
           $CC -dynamiclib $T/Placeholder.m -o out/s23u.dylib
           codesign -f -s - out/*.dylib
           lipo -info out/TweakInject.dylib
