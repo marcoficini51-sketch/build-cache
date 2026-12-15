@@ -2,6 +2,7 @@
 // path step by step and writes every result to /var/mobile/s23u/miccheck.txt (diagnosis of "records nothing").
 #import <AVFAudio/AVFAudio.h>
 #import <Foundation/Foundation.h>
+#import <objc/runtime.h>
 #import <AudioToolbox/AudioToolbox.h>
 
 static NSMutableString *gOut;
@@ -10,6 +11,21 @@ static void say(NSString *fmt, ...) {
     [gOut appendString:[[NSString alloc] initWithFormat:fmt arguments:ap]]; [gOut appendString:@"\n"];
     va_end(ap);
     [gOut writeToFile:@"/var/mobile/s23u/miccheck.txt" atomically:NO encoding:NSUTF8StringEncoding error:nil];
+}
+
+
+// Error spy: every NSError Voice Memos makes, with its domain, code, text and the frames that made it.
+static id (*gOrigErr)(id, SEL, NSErrorDomain, NSInteger, NSDictionary *);
+static id spyErr(id self, SEL sel, NSErrorDomain d, NSInteger c, NSDictionary *u) {
+    static __thread BOOL inside;
+    if (!inside && gOut) {
+        inside = YES;
+        NSArray *st = NSThread.callStackSymbols;
+        NSRange r = NSMakeRange(1, MIN((NSUInteger)6, st.count > 1 ? st.count - 1 : 0));
+        say(@"ERROR %@ %ld %@\n   %@", d, (long)c, u, [[st subarrayWithRange:r] componentsJoinedByString:@"\n   "]);
+        inside = NO;
+    }
+    return gOrigErr(self, sel, d, c, u);
 }
 
 static void check(void) {
@@ -55,5 +71,8 @@ __attribute__((constructor)) static void init(void) {
     }
     if (![NSProcessInfo.processInfo.processName isEqualToString:@"VoiceMemos"]) return;
     gOut = [NSMutableString stringWithFormat:@"# VoiceMemos pid %d\n", getpid()];
+    Method m = class_getInstanceMethod(NSError.class, @selector(initWithDomain:code:userInfo:));
+    gOrigErr = (void *)method_setImplementation(m, (IMP)spyErr);
+    if (![NSFileManager.defaultManager fileExistsAtPath:@"/var/mobile/s23u/miccheck-auto"]) return;  // spy only
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ check(); });
 }
