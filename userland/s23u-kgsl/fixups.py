@@ -34,3 +34,24 @@ edit('src/freedreno/vulkan/meson.build',
      "  link_args : [vulkan_icd_link_args, ld_args_bsymbolic, ld_args_gc_sections, ld_args_build_id],",
      "  link_args : [vulkan_icd_link_args, ld_args_bsymbolic, ld_args_gc_sections, ld_args_build_id,\n"
      "               host_machine.system() == 'darwin' ? ['-Wl,-undefined,dynamic_lookup', '-Wl,-adhoc_codesign'] : []],")
+# This dylib is the process's whole Vulkan (no loader on iOS): export the loader's entry point too, so a runtime that
+# opens "a Vulkan loader" (metal2vulkan-runtime, through ash) can open the driver itself.
+edit('src/freedreno/vulkan/tu_device.cc',
+     '''vk_icdGetInstanceProcAddr(VkInstance instance, const char *pName)
+{
+   return tu_GetInstanceProcAddr(instance, pName);
+}
+''',
+     '''vk_icdGetInstanceProcAddr(VkInstance instance, const char *pName)
+{
+   return tu_GetInstanceProcAddr(instance, pName);
+}
+
+#ifdef __APPLE__
+extern "C" PUBLIC VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
+vkGetInstanceProcAddr(VkInstance instance, const char *pName)
+{
+   return tu_GetInstanceProcAddr(instance, pName);
+}
+#endif
+''')

@@ -26,6 +26,20 @@ jobs:
       - name: Build
         shell: bash
         run: set -o pipefail; bash userland/s23u-kgsl/build.sh "$PWD/sdks/iPhoneOS16.5.sdk" "$PWD/mesa" "$PWD/out" 2>&1 | tail -150
+      - name: metal2vulkan runtime test for iOS (Rust)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+          rustup default stable; rustc --version
+          SDK="$PWD/sdks/iPhoneOS16.5.sdk"
+          export SDKROOT="$SDK" IPHONEOS_DEPLOYMENT_TARGET=15.0
+          export CC_aarch64_apple_ios=clang CXX_aarch64_apple_ios=clang++ AR_aarch64_apple_ios=llvm-ar
+          export CFLAGS_aarch64_apple_ios="-target arm64-apple-ios15.0 -isysroot $SDK"
+          export CARGO_TARGET_AARCH64_APPLE_IOS_LINKER=clang
+          export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C link-arg=-target -C link-arg=arm64-apple-ios15.0 -C link-arg=-isysroot -C link-arg=$SDK -C link-arg=-fuse-ld=lld -C link-arg=-Wl,-adhoc_codesign"
+          cargo build --release --target aarch64-apple-ios --manifest-path userland/s23u-kgsl/m2vtest/Cargo.toml --target-dir out/rust 2>&1 | tail -60
+          cp out/rust/aarch64-apple-ios/release/m2vtest out/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -33,5 +47,6 @@ jobs:
           path: |
             out/libvulkan_freedreno.dylib
             out/vktest
+            out/m2vtest
             out/undefined.txt
             out/build/meson-logs/meson-log.txt
