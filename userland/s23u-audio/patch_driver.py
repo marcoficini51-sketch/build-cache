@@ -6,7 +6,7 @@ upstream = "--upstream" in sys.argv  # only the diagnosis events, none of OneiOS
 s = open(src).read()
 def rep(old, new, what, always=False):
     global s
-    if upstream and not always: return
+    if always == "skip" or (upstream and always is False): return
     assert s.count(old) == 1, f"{what}: {s.count(old)} matches"
     s = s.replace(old, new)
 rep("static int gSpeaker = -1;", """static bool speaker_record(int fd, const void *data, size_t size) {
@@ -35,19 +35,21 @@ rep("*outSeed = 1;", "*outSeed = gClockSeed[i];", "audio clock seed")
 # S/T input IO start/stop, s/t speaker IO start/stop).
 rep("""      write(gDemand, "R", 1);
       read(gMic, mainBuffer, size);""", """      ssize_t got = read(gMic, mainBuffer, size);
-      write(gDemand, got > 0 ? "R" : "E", 1);""", "mic read event", True)
+      write(gDemand, got > 0 ? "R" : "E", 1);""", "mic read event", "skip" if "--clean" in sys.argv else True)
 rep("""  UInt32 n = gIOClients[i];
   pthread_mutex_unlock(&gLock);
   os_log(gLog, "device %u: IO started""", """  UInt32 n = gIOClients[i];
   pthread_mutex_unlock(&gLock);
   if (gDemand >= 0) write(gDemand, i == kInput ? "S" : "s", 1);
-  os_log(gLog, "device %u: IO started""", "start event", True)
+  os_log(gLog, "device %u: IO started""", "start event", "skip" if "--clean" in sys.argv else True)
 rep("""  UInt32 n = gIOClients[i];
   pthread_mutex_unlock(&gLock);
   os_log(gLog, "device %u: IO stopped""", """  UInt32 n = gIOClients[i];
   pthread_mutex_unlock(&gLock);
   if (gDemand >= 0) write(gDemand, i == kInput ? "T" : "t", 1);
-  os_log(gLog, "device %u: IO stopped""", "stop event", True)
+  os_log(gLog, "device %u: IO stopped""", "stop event", "skip" if "--clean" in sys.argv else True)
+READ_DONE = """      write(gDemand, got > 0 ? "R" : "E", 1);""" if "--clean" not in sys.argv else """      write(gDemand, "R", 1);
+      read(gMic, mainBuffer, size);"""
 # S23U: the iPhone profile's mic has several capsules (Bottom, Front, Back) on separate channels; a 2-channel
 # DigitalMic left the chosen one empty. The stream has kMicChannels channels, every one the same sound.
 rep("static AudioStreamBasicDescription gSpeakerFormat;", """#define kMicChannels 4
@@ -67,7 +69,7 @@ rep("object == kObjMic ? &kStereoFormat :", "object == kObjMic ? &kMicFormat :",
 rep("""    size_t size = (size_t)frames * kStereoFormat.mBytesPerFrame;
     memset(mainBuffer, 0, size);""", """    size_t size = (size_t)frames * kStereoFormat.mBytesPerFrame;  // what the FIFO carries: stereo
     memset(mainBuffer, 0, (size_t)frames * kMicFormat.mBytesPerFrame);""", "mic buffer", True)
-rep("""      write(gDemand, got > 0 ? "R" : "E", 1);""", """      write(gDemand, got > 0 ? "R" : "E", 1);
+rep(READ_DONE, READ_DONE + """
       MIC_EXTRA
       int16_t* m = (int16_t*)mainBuffer;  // stereo -> kMicChannels, from the end so nothing is overwritten unread
       for (UInt32 k = frames; k-- > 0;) {
