@@ -40,6 +40,13 @@ jobs:
           export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C link-arg=-target -C link-arg=arm64-apple-ios15.0 -C link-arg=-isysroot -C link-arg=$SDK -C link-arg=-fuse-ld=lld -C link-arg=-Wl,-adhoc_codesign"
           cargo build --release --target aarch64-apple-ios --manifest-path userland/s23u-kgsl/m2vtest/Cargo.toml --target-dir out/rust 2>&1 | tail -60
           cp out/rust/aarch64-apple-ios/release/m2vtest out/
+      - name: Gemini client for iOS (Objective-C)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="$PWD/sdks/iPhoneOS16.5.sdk"; G=userland/s23u-gemini; mkdir -p out
+          clang -target arm64-apple-ios15.0 -isysroot "$SDK" -fuse-ld=lld -Wl,-adhoc_codesign -fobjc-arc -O2 \
+            -framework Foundation "$G/GeminiCore.m" "$G/geminitest.m" -o out/geminitest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -48,5 +55,6 @@ jobs:
             out/libvulkan_freedreno.dylib
             out/vktest
             out/m2vtest
+            out/geminitest
             out/undefined.txt
             out/build/meson-logs/meson-log.txt
