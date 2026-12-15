@@ -5,6 +5,8 @@
 #import <UIKit/UIKit.h>
 #import "GeminiCore.h"
 #include <notify.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
 
 static void glog(NSString *fmt, ...) {
     va_list ap; va_start(ap, fmt);
@@ -17,6 +19,8 @@ static void glog(NSString *fmt, ...) {
     [f writeData:[[NSString stringWithFormat:@"%@ %@\n", NSDate.date, line] dataUsingEncoding:NSUTF8StringEncoding]];
     [f closeFile];
 }
+
+static BOOL gShown;
 
 @interface GVoice : NSObject <AVSpeechSynthesizerDelegate>
 @property(nonatomic) AVAudioRecorder *rec;
@@ -61,7 +65,13 @@ static void glog(NSString *fmt, ...) {
     if (!self.heard) { [self say:@"Non ho sentito niente."]; return; }
     [GeminiCore.shared askAudio:wav completion:^(NSString *answer, NSError *err) {
         glog(@"gemini: %@ %@", answer, err);
-        dispatch_async(dispatch_get_main_queue(), ^{ [self say:answer ?: @"Non riesco a raggiungere Gemini."]; });
+        NSString *text = answer ?: @"Non riesco a raggiungere Gemini.";
+        [text writeToFile:@"/var/mobile/s23u/gemini-answer.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        gShown = NO;
+        notify_post("com.s23u.gemini.answer");
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            if (!gShown) { glog(@"Siri did not take the answer: speaking it"); [self say:text]; } else self.busy = NO;
+        });
     }];
 }
 
@@ -75,11 +85,48 @@ static void glog(NSString *fmt, ...) {
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)s didFinishSpeechUtterance:(AVSpeechUtterance *)u { self.busy = NO; }
 @end
 
+
+// In Siri: AFUISiriSession is the AFConnection's delegate. Apple's servers are unreachable, so keep the session
+// open on their failure and deliver Gemini's answer as the server would, an SAUIAddViews with an utterance view:
+// Siri shows it and speaks it with its own voice.
+static id gSession, gConn;
+static void (*oFail)(id, SEL, id, id, id);
+static void hFail(id s, SEL c, id conn, id err, id cls) { gSession = s; gConn = conn; glog(@"Siri request failed (kept open): %@ %@", cls, err); }
+static void (*oCmd)(id, SEL, id, id, id);
+static void hCmd(id s, SEL c, id conn, id cmd, id done) { gSession = s; gConn = conn; glog(@"Siri command %@", [cmd class]); oCmd(s, c, conn, cmd, done); }
+static void siriShow(void) {
+    NSString *text = [NSString stringWithContentsOfFile:@"/var/mobile/s23u/gemini-answer.txt" encoding:NSUTF8StringEncoding error:nil];
+    if (!text.length || !gSession) { glog(@"Siri show: no %@", gSession ? @"text" : @"session"); return; }
+    id view = [NSClassFromString(@"SAUIAssistantUtteranceView") new];
+    ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(setText:), text);
+    ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(setSpeakableText:), text);
+    ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(setDialogIdentifier:), @"Gemini#answer");
+    ((void (*)(id, SEL, id))objc_msgSend)(view, @selector(setAceId:), NSUUID.UUID.UUIDString);
+    id add = [NSClassFromString(@"SAUIAddViews") new];
+    ((void (*)(id, SEL, id))objc_msgSend)(add, @selector(setViews:), @[view]);
+    ((void (*)(id, SEL, id))objc_msgSend)(add, @selector(setDialogPhase:), @"Completion");
+    ((void (*)(id, SEL, id))objc_msgSend)(add, @selector(setAceId:), NSUUID.UUID.UUIDString);
+    glog(@"Siri show: delivering %lu chars", (unsigned long)text.length);
+    oCmd(gSession, @selector(assistantConnection:receivedCommand:completion:), gConn, add, nil);
+    notify_post("com.s23u.gemini.shown");
+}
+static void siriHooks(void) {
+    Class k = NSClassFromString(@"AFUISiriSession");
+    Method m1 = class_getInstanceMethod(k, @selector(assistantConnection:requestFailedWithError:requestClass:));
+    Method m2 = class_getInstanceMethod(k, @selector(assistantConnection:receivedCommand:completion:));
+    if (m1) oFail = (void *)method_setImplementation(m1, (IMP)hFail);
+    if (m2) oCmd = (void *)method_setImplementation(m2, (IMP)hCmd);
+    glog(@"Siri hooks: fail %d cmd %d", m1 != NULL, m2 != NULL);
+    int token;
+    notify_register_dispatch("com.s23u.gemini.answer", &token, dispatch_get_main_queue(), ^(int t) { siriShow(); });
+}
+
 // Siri only rings the bell: its own recognizer fails and it closes within seconds, taking any recording with it.
 // SpringBoard, always up and with the microphone granted, listens, asks Gemini and speaks.
 __attribute__((constructor)) static void gemini_init(void) {
     NSString *proc = NSProcessInfo.processInfo.processName;
     if ([proc isEqualToString:@"Siri"]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ siriHooks(); });
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
             queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
                 static NSDate *last;
@@ -95,5 +142,7 @@ __attribute__((constructor)) static void gemini_init(void) {
     v = [GVoice new];
     int token;
     notify_register_dispatch("com.s23u.gemini.listen", &token, dispatch_get_main_queue(), ^(int t) { [v listen]; });
+    int token2;
+    notify_register_dispatch("com.s23u.gemini.shown", &token2, dispatch_get_main_queue(), ^(int t) { gShown = YES; });
     glog(@"SpringBoard ready, pid %d", getpid());
 }
