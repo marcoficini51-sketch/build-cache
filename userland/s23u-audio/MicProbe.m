@@ -1,6 +1,6 @@
 // Loaded by ikernel as /var/jb/usr/lib/TweakInject.dylib. In Voice Memos, 8 s after launch, tries the recording
 // path step by step and writes every result to /var/mobile/s23u/miccheck.txt (diagnosis of "records nothing").
-#import <AVFAudio/AVFAudio.h>
+#import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #import <AudioToolbox/AudioToolbox.h>
@@ -93,6 +93,13 @@ static void installSpy(void) {
     if (cap) { HOOK(cap, @selector(startRunning), hCapStart, oCapStart); HOOK(cap, @selector(stopRunning), hCapStop, oCapStop); }
     HOOK(NSException.class, @selector(initWithName:reason:userInfo:), hExc, oExc);
     say(@"spy installed");
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{
+        say(@"AUDIO default %@", [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio]);
+        AVCaptureDeviceDiscoverySession *ds = [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:@[AVCaptureDeviceTypeMicrophone]
+            mediaType:AVMediaTypeAudio position:AVCaptureDevicePositionUnspecified];
+        say(@"AUDIO discovered %@", ds.devices);
+        say(@"VIDEO default %@", [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo]);
+    });
 }
 
 static void check(void) {
