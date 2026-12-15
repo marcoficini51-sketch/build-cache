@@ -99,7 +99,7 @@ static void hFail(id s, SEL c, id conn, id err, id cls) { gSession = s; gConn = 
 static void (*oCmd)(id, SEL, id, id, id);
 static void hCmd(id s, SEL c, id conn, id cmd, id done) { gSession = s; gConn = conn; glog(@"Siri command %@", [cmd class]); oCmd(s, c, conn, cmd, done); }
 static id (*oAlloc)(id, SEL, struct _NSZone *);
-static id hAlloc(id cls, SEL c, struct _NSZone *z) { id o = oAlloc(cls, c, z); gSession = o; glog(@"Siri session made"); return o; }
+static id hAlloc(id cls, SEL c, struct _NSZone *z) { id o = oAlloc(cls, c, z); gSession = o; glog(@"Siri session made in %@", NSProcessInfo.processInfo.processName); return o; }
 static id sessionConn(void) {
     if (gConn) return gConn;
     for (NSString *k in @[@"_connection", @"connection", @"_assistantConnection"]) {
@@ -137,7 +137,7 @@ static void siriHooks(void) {
     if (ma) { oAlloc = (void *)method_getImplementation(ma);
         class_addMethod(object_getClass(k), @selector(allocWithZone:), (IMP)hAlloc, method_getTypeEncoding(ma)) ||
             (oAlloc = (void *)method_setImplementation(ma, (IMP)hAlloc)); }
-    glog(@"Siri hooks: fail %d cmd %d", m1 != NULL, m2 != NULL);
+    glog(@"Siri hooks in %@: fail %d cmd %d", NSProcessInfo.processInfo.processName, m1 != NULL, m2 != NULL);
     int token;
     notify_register_dispatch("com.s23u.gemini.answer", &token, dispatch_get_main_queue(), ^(int t) { siriShow(); });
 }
@@ -183,5 +183,6 @@ __attribute__((constructor)) static void gemini_init(void) {
     notify_register_dispatch("com.s23u.gemini.listen", &token, dispatch_get_main_queue(), ^(int t) { [v listen]; });
     int token2;
     notify_register_dispatch("com.s23u.gemini.shown", &token2, dispatch_get_main_queue(), ^(int t) { gShown = YES; });
+    _dyld_register_func_for_add_image(imageAdded);  // Siri's presentation (AFUISiriSession) may live here
     glog(@"SpringBoard ready, pid %d", getpid());
 }
