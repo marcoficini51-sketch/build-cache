@@ -45,13 +45,12 @@ static void check(void) {
 }
 
 __attribute__((constructor)) static void init(void) {
-    // Unattended test: SpringBoard opens Voice Memos 40 s after it starts when /var/mobile/s23u/autotest exists.
+    // Unattended test: when /var/mobile/s23u/autotest exists, SpringBoard itself runs the check 40 s after it starts
+    // (it is granted the microphone in TCC), writing miccheck.txt like Voice Memos does.
     if ([NSProcessInfo.processInfo.processName isEqualToString:@"SpringBoard"]) {
         if (![NSFileManager.defaultManager fileExistsAtPath:@"/var/mobile/s23u/autotest"]) return;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            id ws = [NSClassFromString(@"LSApplicationWorkspace") performSelector:@selector(defaultWorkspace)];
-            [ws performSelector:@selector(openApplicationWithBundleID:) withObject:@"com.apple.VoiceMemos"];
-        });
+        gOut = [NSMutableString stringWithFormat:@"# SpringBoard pid %d\n", getpid()];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_SEC), dispatch_get_global_queue(0, 0), ^{ check(); });
         return;
     }
     if (![NSProcessInfo.processInfo.processName isEqualToString:@"VoiceMemos"]) return;

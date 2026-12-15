@@ -87,7 +87,7 @@ int main(int argc, char **argv) {
   int pcm = -1, fade = 0;
   long long last = 0;
   for (;;) {
-    if (!mic) {
+    if (!mic && !keep) {
       struct pollfd p = {demand, POLLIN, 0};
       if (poll(&p, 1, -1) < 0 && errno != EINTR) return 1;
     }
@@ -105,7 +105,7 @@ int main(int argc, char **argv) {
         evshown = now_ms();
       }
     }
-    if (keep && !mic) mic = open_mic();
+    if (keep && !mic && !(mic = open_mic())) { usleep(500000); continue; }
     if (keep && mic && (!last || now_ms() - last > 200)) {  // nobody listening: drain the recorder, send nothing
       last = 0;
       if (pcm >= 0) { close(pcm); pcm = -1; fprintf(stderr, "micbridge: idle\n"); }
