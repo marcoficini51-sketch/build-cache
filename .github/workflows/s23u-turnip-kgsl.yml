@@ -33,4 +33,5 @@ jobs:
           path: |
             out/libvulkan_freedreno.dylib
             out/vktest
+            out/undefined.txt
             out/build/meson-logs/meson-log.txt
