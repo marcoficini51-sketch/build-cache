@@ -189,7 +189,7 @@ rep("""    case kAudioStreamPropertyIsActive:
 rep("""        case kAudioDevicePropertyZeroTimeStampPeriod: PUT(UInt32, kPeriodFrames);""",
 """        case kAudioDevicePropertyZeroTimeStampPeriod: PUT(UInt32, kPeriodFrames);
 #if !IDROID_AUDIO_MAC
-        case kAudioDevicePropertyClockDomain: PUT(UInt32, 1);
         case kAudioDevicePropertyClockIsStable: PUT(UInt32, 1);
-#endif""", "clock domain", True)
+#endif""", "clock stable", True)
+rep("""        case kAudioDevicePropertyClockDomain: PUT(UInt32, 0);""", """        case kAudioDevicePropertyClockDomain: PUT(UInt32, 1);""", "clock domain", True)
 open(dst, "w").write(s)
