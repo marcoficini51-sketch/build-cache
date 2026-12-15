@@ -185,4 +185,11 @@ rep("""    case kAudioStreamPropertyIsActive:
     }
 #endif
 """, "mic set", True)
+# S23U: the hosted (S25 Ultra) devices get a clock domain from IOAudioFamily; here every device shares one clock.
+rep("""        case kAudioDevicePropertyZeroTimeStampPeriod: PUT(UInt32, kPeriodFrames);""",
+"""        case kAudioDevicePropertyZeroTimeStampPeriod: PUT(UInt32, kPeriodFrames);
+#if !IDROID_AUDIO_MAC
+        case kAudioDevicePropertyClockDomain: PUT(UInt32, 1);
+        case kAudioDevicePropertyClockIsStable: PUT(UInt32, 1);
+#endif""", "clock domain", True)
 open(dst, "w").write(s)
