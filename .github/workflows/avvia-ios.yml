@@ -1,0 +1,25 @@
+name: avvia-ios
+on:
+  push: { paths: ['userland/avvia-ios/**', '.github/workflows/avvia-ios.yml'] }
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        run: |
+          set -e
+          BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
+          JAR=$ANDROID_HOME/platforms/$(ls $ANDROID_HOME/platforms | sort -V | tail -1)/android.jar
+          cd userland/avvia-ios; mkdir -p out/c out/d
+          $BT/aapt2 compile --dir res -o out/res.zip
+          $BT/aapt2 link -I $JAR --manifest AndroidManifest.xml out/res.zip -o out/u.apk
+          javac --release 11 -cp $JAR -d out/c src/it/s23u/avviaios/Main.java
+          $BT/d8 --lib $JAR --min-api 30 --output out/d out/c/it/s23u/avviaios/*.class
+          cp out/u.apk out/a.apk; (cd out/d && zip -j ../a.apk classes.dex)
+          $BT/zipalign -f 4 out/a.apk out/z.apk
+          keytool -genkeypair -keystore k.jks -storepass android -keypass android -alias k -keyalg RSA -dname CN=avvia -validity 10000
+          $BT/apksigner sign --ks k.jks --ks-pass pass:android --out AvviaIOS.apk out/z.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: AvviaIOS, path: userland/avvia-ios/AvviaIOS.apk }
