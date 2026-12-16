@@ -10,7 +10,7 @@ public class Main extends Activity {
         super.onCreate(b);
         try {
             Runtime.getRuntime().exec(new String[]{"su", "--mount-master", "-c",
-                "setsid sh /data/local/tmp/avvia_ios.sh > /data/local/tmp/avvia_ios.log 2>&1 < /dev/null &"});
+                "cp /sdcard/Download/avvia_ios.sh /data/local/tmp/ 2>/dev/null; setsid sh /data/local/tmp/avvia_ios.sh > /data/local/tmp/avvia_ios.log 2>&1 < /dev/null &"});
             Toast.makeText(this, "Avvio iOS…", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "Serve il root: " + e.getMessage(), Toast.LENGTH_LONG).show();

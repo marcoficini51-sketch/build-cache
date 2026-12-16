@@ -1,6 +1,8 @@
 #!/system/bin/sh
-# Home-screen "Avvia iOS": the same start the manual tests use; oneios_switch.sh runs the mic hook itself.
+# Home-screen "Avvia iOS": starts the switch exactly as the OneOS app does (global mount ns, ONEIOS_APP); the mic hook runs inside it.
 O=/data/local/tmp/oneios
 for p in /proc/[0-9]*; do grep -q "bin/xnuhost" $p/cmdline 2>/dev/null && { echo "iOS already running"; exit 0; }; done
-cd $O && ONEIOS_ACK_EXPERIMENTAL=1 sh oneios_switch.sh --check 2>&1 | grep PREFLIGHT
-ONEIOS_ACK_EXPERIMENTAL=1 exec sh oneios_switch.sh >> $O/manual_switch.log 2>&1
+BB=$(ls /data/adb/ksu/bin/busybox /data/adb/magisk/busybox 2>/dev/null | head -1)
+cd $O
+ONEIOS_APP=1 ONEIOS_ACK_EXPERIMENTAL=1 $BB nsenter -t 1 -m -- $BB setsid /system/bin/sh $O/oneios_switch.sh < /dev/null >> $O/switch.log 2>&1 &
+echo "started $(date)"
