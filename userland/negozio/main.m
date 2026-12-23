@@ -17,17 +17,19 @@
 
 static NSString *const kSourcesKey = @"sources";
 static NSArray *defaultSources(void) {
-  return @[@"https://community-apps.sidestore.io/sidecommunity.json", @"https://apps.altstore.io",
-           @"https://ish.app/altstore.json", @"https://alt.getutm.app", @"https://provenance-emu.com/apps.json",
-           @"https://altstore.oatmealdome.me", @"https://xitrix.github.io/iTorrent/AltStore.json"];
+  // The authors' own catalogs first (the first one wins): the community one lists older versions of some.
+  return @[@"https://apps.altstore.io", @"https://ish.app/altstore.json", @"https://alt.getutm.app",
+           @"https://provenance-emu.com/apps.json", @"https://altstore.oatmealdome.me",
+           @"https://xitrix.github.io/iTorrent/AltStore.json", @"https://community-apps.sidestore.io/sidecommunity.json"];
 }
 static NSArray<NSString *> *sources(void) {
   return [NSUserDefaults.standardUserDefaults stringArrayForKey:kSourcesKey] ?: defaultSources();
 }
-// Installers that need a computer or Apple's developer services: of no use here.
+// Installers that need a computer or Apple's developer services, and jailbreak tools for real iPhones: of no use here.
 static BOOL hidden(NSDictionary *app) {
   NSString *i = [app[@"id"] lowercaseString];
-  return [i hasPrefix:@"com.rileytestut.altstore"] || [i hasPrefix:@"com.sidestore."];
+  return [i hasPrefix:@"com.rileytestut.altstore"] || [i hasPrefix:@"com.sidestore."] ||
+         [@[@"unc0ver", @"xpatcher", @"provenance alpha"] containsObject:[app[@"name"] lowercaseString]];
 }
 
 static NSString *bundlePath(NSString *ident) {
