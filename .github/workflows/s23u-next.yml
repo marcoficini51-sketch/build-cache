@@ -63,7 +63,7 @@ jobs:
             ikernel) cd runtime/ikernel; rustup target add $T
               RUSTFLAGS="-C target-feature=+crt-static --cap-lints warn" cargo build --release --locked --target $T --bin ikernel --target-dir t
               cp t/$T/release/ikernel ../../out/ ;;
-            xnuhost) cd runtime; rustup target add $T
+            xnuhost) cd runtime; rustup target add $T aarch64-unknown-none
               cargo build --release --locked --target $T -p xnuhost --bin xnuhost --target-dir t
               cp t/$T/release/xnuhost ../out/ ;;
           esac
