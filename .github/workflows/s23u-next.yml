@@ -51,9 +51,11 @@ jobs:
         env: { PART: "${{ matrix.part }}" }
         run: |
           set -euo pipefail
-          export NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"; export ANDROID_NDK_ROOT="$NDK"
-          BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin; T=aarch64-linux-android
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$BIN/${T}30-clang CC_aarch64_linux_android=$BIN/${T}30-clang AR_aarch64_linux_android=$BIN/llvm-ar
+          # the project's pinned NDK, newer ones do not build it
+          export NDK=/usr/local/lib/android/sdk/ndk/28.2.13676358 ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/28.2.13676358
+          case $PART in ikernel|xnuhost) [ -d $NDK ] || (yes || true) | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager "ndk;28.2.13676358" >/dev/null ;; esac
+          T=aarch64-linux-android
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$PWD/runtime/ndk-cc
           mkdir -p out
           case $PART in
             tests) cd runtime; cargo test --locked -p onebridges -p xnuhost --lib -- baseband pdn cellular ;;
